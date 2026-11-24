@@ -1,18 +1,16 @@
 """
-core/models.py - Định nghĩa các cấu trúc dữ liệu dùng chung trong hệ thống.
+core/models.py — Cấu trúc dữ liệu dùng chung: PeerInfo.
+Dùng chung cho cả Member A (Sender) và Member B (Receiver).
 """
-
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
+
 
 @dataclass
 class PeerInfo:
-    name: str
-    ip: str
-    tcp_port: int
-    status: str
-    last_seen: float = 0.0
-
-    def __post_init__(self):
-        if self.last_seen == 0.0:
-            self.last_seen = time.time()
+    """Thông tin một peer trên mạng LAN."""
+    name: str                                # Tên hiển thị
+    ip: str                                  # Địa chỉ IP
+    tcp_port: int                            # Cổng TCP lắng nghe
+    status: str = "online"                   # "online" hoặc "away"
+    last_seen: float = field(default_factory=time.time)   # timestamp lần cuối nhận HELLO
