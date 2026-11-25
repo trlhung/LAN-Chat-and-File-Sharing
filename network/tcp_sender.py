@@ -20,6 +20,7 @@ import socket
 import threading
 from typing import Dict, Optional
 from network.protocol import pack_msg, pack_bye
+from config import TCP_SOCK_TIMEOUT
 
 class TCPSender:
 
@@ -27,6 +28,20 @@ class TCPSender:
         """Quản lý các kết nối gửi đi (Outbound TCP connections)."""
         self._connections: Dict[str, socket.socket] = {}  # cache: "ip:port" -> socket
         self._lock = threading.Lock()                     # bảo vệ cache an toàn đa luồng
+
+    def _remove_socket(self, target_sock: socket.socket) -> None:
+        """Xóa một socket đã hỏng khỏi cache và đóng an toàn"""
+        with self._lock:
+            keys_to_remove = [
+                key for key, s in self._connections.items() if s is target_sock
+            ]
+            for key in keys_to_remove:
+                del self._connections[key]
+
+        try:
+            target_sock.close()
+        except OSError:
+            pass
 
     def connect_to_peer(self, ip: str, port: int) -> Optional[socket.socket]:
         """Mở kết nối TCP tới peer nếu chưa có trong cache. Trả về socket object."""
@@ -39,7 +54,7 @@ class TCPSender:
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            sock.settimeout(5.0)       # tránh treo mãi nếu peer không phản hồi
+            sock.settimeout(TCP_SOCK_TIMEOUT)       # tránh treo mãi nếu peer không phản hồi
             sock.connect((ip, port))
             sock.settimeout(None)      # trả lại chế độ bình thường sau khi kết nối xong
         except (ConnectionRefusedError, TimeoutError, OSError) as e:
@@ -75,6 +90,7 @@ class TCPSender:
             return True
         except (BrokenPipeError, ConnectionResetError, OSError) as e:
             print(f"[TCPSender] Lỗi gửi tin nhắn: {e}")
+            self._remove_socket(sock)
             return False
 
 
@@ -95,6 +111,20 @@ class TCPSender:
             sock = self._connections.pop(peer_key, None)
 
         if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def close_all(self, sender_name: Optional[str] = None) -> None:
+        """Gửi BYE (nếu có sender_name) và đóng toàn bộ kết nối TCP outbound"""
+        with self._lock:
+            sockets = list(self._connections.values())
+            self._connections.clear()
+
+        for sock in sockets:
+            if sender_name:
+                self.send_bye(sock, sender_name)
             try:
                 sock.close()
             except OSError:

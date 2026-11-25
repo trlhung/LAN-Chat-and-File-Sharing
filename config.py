@@ -40,6 +40,9 @@ REAPER_INTERVAL: float = 1.0
 # Thread Timeout
 THREAD_TIMEOUT: float = 2.0
 
+# TCP socket timeout
+TCP_SOCK_TIMEOUT: float = 2.0
+
 
 # ==========================================
 # 3. CẤU HÌNH TRUYỀN FILE (FILE TRANSFER)

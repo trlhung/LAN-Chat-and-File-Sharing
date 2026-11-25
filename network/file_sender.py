@@ -57,7 +57,7 @@ class FileSenderThread(threading.Thread):
             filesize = os.path.getsize(self.file_path)
 
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(5.0)
+            sock.settimeout(config.TCP_SOCK_TIMEOUT)
             sock.connect((self.peer_ip, self.peer_port))
             sock.settimeout(None)
 
