@@ -51,6 +51,7 @@ class ToastWidget(QFrame):
         self._closing = False
 
         self.setFixedWidth(310)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         self._build_ui()
@@ -100,6 +101,7 @@ class ToastWidget(QFrame):
 
         self.btn_close = QPushButton()
         self.btn_close.setFixedSize(20, 20)
+        self.btn_close.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_close.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_close.clicked.connect(self.dismiss)
         root.addWidget(self.btn_close, 0, Qt.AlignmentFlag.AlignTop)
@@ -117,6 +119,12 @@ class ToastWidget(QFrame):
         self._anim.start()
         if self._duration_ms > 0:
             self._timer.start(self._duration_ms)
+
+    def force_close(self) -> None:
+        """Dừng ngay timer và animation trước khi remove/deleteLater (tránh BUG-17)."""
+        self._closing = True
+        self._timer.stop()
+        self._anim.stop()
 
     def dismiss(self) -> None:
         if self._closing:
@@ -228,6 +236,7 @@ class ToastManager(QObject):
         return toast
 
     def _remove_toast(self, toast: ToastWidget) -> None:
+        toast.force_close()
         if toast in self._toasts:
             self._toasts.remove(toast)
         toast.hide()

@@ -5,10 +5,15 @@ với tầng Network của Member A (Sender) và Member B (Receiver).
 """
 
 from collections import defaultdict, deque
+import inspect
+import json
 import os
+import re
 import subprocess
 import sys
+import threading
 import time
+import uuid
 from typing import Callable, Deque, Dict, List, Optional, Tuple
 
 # Cho phép chạy trực tiếp `python gui/main_window.py` mà vẫn import được config/core/gui
@@ -94,6 +99,9 @@ class MainWindow(QMainWindow):
     sig_file_progress = pyqtSignal(str, int, int)               # filename, current_bytes, total_bytes
     sig_file_completed = pyqtSignal(str, bool, str)             # filename, is_success, message
     sig_system_log = pyqtSignal(str)                            # thông báo hệ thống
+    sig_send_message_result = pyqtSignal(str, str, bool, str)   # target, text, is_sent, error_msg
+    sig_file_transfer_progress = pyqtSignal(str, str, str, str, int, int)
+    sig_file_transfer_finished = pyqtSignal(str, str, str, str, bool, str, str)
 
     def __init__(self, username: str, my_ip: str, my_tcp_port: int):
         super().__init__()
@@ -117,19 +125,26 @@ class MainWindow(QMainWindow):
         self._peer_last_preview: Dict[str, Tuple[str, str]] = {}
         self._displayed_items: List[Tuple[Dict, QWidget]] = []
         self._active_file_bubbles: Dict[str, Deque[Tuple[Dict, FileBubbleWidget]]] = defaultdict(deque)
+        self._file_entries_by_id: Dict[str, Tuple[str, Dict]] = {}
         self._unseen_logs = 0
         self._stick_to_bottom: bool = True
         self._chat_viewport: Optional[QWidget] = None
         self.chat_workspace: Optional[QWidget] = None
 
+        self._resize_debounce_timer = QTimer(self)
+        self._resize_debounce_timer.setSingleShot(True)
+        self._resize_debounce_timer.setInterval(90)
+        self._resize_debounce_timer.timeout.connect(self._update_all_bubble_widths)
+
         # Callbacks nối ra ngoài cho tầng Network của Member A & B
         self.send_message_callback: Optional[Callable[[str, str], bool]] = None
-        self.send_file_callback: Optional[Callable[[str, str], None]] = None
+        self.send_file_callback: Optional[Callable[..., None]] = None
         self.status_change_callback: Optional[Callable[[str], None]] = None
         self.select_peer_callback: Optional[Callable[[str], List[str]]] = None
 
         self._init_ui()
         self._connect_signals()
+        self._load_chat_history()
         self.apply_theme(self._theme_mode)
 
         self.append_system_log(
@@ -393,6 +408,7 @@ class MainWindow(QMainWindow):
         # 5. Thanh nhập tin nhắn đa dòng
         self.composer = MessageComposer(palette=self._palette)
         self.composer.message_submitted.connect(self._handle_composer_submit)
+        self.composer.message_too_long.connect(self._on_message_too_long)
         self.composer.attach_clicked.connect(self.on_click_send_file)
         active_layout.addWidget(self.composer)
 
@@ -470,6 +486,9 @@ class MainWindow(QMainWindow):
         self.sig_file_progress.connect(self.update_file_progress)
         self.sig_file_completed.connect(self.on_file_transfer_finished)
         self.sig_system_log.connect(self.append_system_log)
+        self.sig_send_message_result.connect(self._on_send_message_result)
+        self.sig_file_transfer_progress.connect(self._on_file_transfer_progress_by_id)
+        self.sig_file_transfer_finished.connect(self._on_file_transfer_finished_by_id)
 
     # ==========================================================================
     # THEME & LAYOUT HELPERS
@@ -558,24 +577,34 @@ class MainWindow(QMainWindow):
     # ==========================================================================
     # DRAG & DROP FILE + SỰ KIỆN RESIZE
     # ==========================================================================
-    def _extract_drop_files(self, mime_data) -> List[str]:
+    def _extract_drop_items(self, mime_data) -> Tuple[List[str], List[str]]:
         if not mime_data or not mime_data.hasUrls():
-            return []
+            return [], []
         files: List[str] = []
+        dirs: List[str] = []
         for url in mime_data.urls():
             if url.isLocalFile():
                 local = url.toLocalFile()
-                if local and os.path.isfile(local):
+                if not local:
+                    continue
+                if os.path.isfile(local):
                     files.append(local)
+                elif os.path.isdir(local):
+                    dirs.append(local)
+        return files, dirs
+
+    def _extract_drop_files(self, mime_data) -> List[str]:
+        files, _ = self._extract_drop_items(mime_data)
         return files
 
     def dragEnterEvent(self, event) -> None:
-        files = self._extract_drop_files(event.mimeData())
-        if files and self.current_partner and self._current_partner_online:
-            self.drop_overlay.set_context(self.current_partner.name, len(files))
-            self.drop_overlay.setGeometry(self.chat_workspace.rect())
-            self.drop_overlay.show()
-            self.drop_overlay.raise_()
+        files, dirs = self._extract_drop_items(event.mimeData())
+        if (files or dirs) and self.current_partner and self._current_partner_online:
+            if files:
+                self.drop_overlay.set_context(self.current_partner.name, len(files))
+                self.drop_overlay.setGeometry(self.chat_workspace.rect())
+                self.drop_overlay.show()
+                self.drop_overlay.raise_()
             event.acceptProposedAction()
             return
         event.ignore()
@@ -586,7 +615,14 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, event) -> None:
         self.drop_overlay.hide()
-        files = self._extract_drop_files(event.mimeData())
+        files, dirs = self._extract_drop_items(event.mimeData())
+        if dirs:
+            dir_names = ", ".join(os.path.basename(d.rstrip("\\/")) or d for d in dirs[:2])
+            self.toast_manager.show_toast(
+                "Không hỗ trợ gửi thư mục",
+                f"Chỉ hỗ trợ gửi tập tin, đã bỏ qua thư mục: {dir_names}",
+                level="warning",
+            )
         if not files:
             event.ignore()
             return
@@ -599,6 +635,21 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
 
+        if len(files) == 1:
+            prompt = f"Bạn có muốn gửi tập tin '{os.path.basename(files[0])}' tới {self.current_partner.name}?"
+        else:
+            prompt = f"Bạn có muốn gửi {len(files)} tập tin tới {self.current_partner.name}?"
+        reply = QMessageBox.question(
+            self,
+            "Xác nhận gửi tập tin",
+            prompt,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            event.ignore()
+            return
+
         for fpath in files:
             self._send_file_to_current_partner(fpath)
         event.acceptProposedAction()
@@ -606,7 +657,7 @@ class MainWindow(QMainWindow):
     def eventFilter(self, obj, event) -> bool:
         etype = event.type()
         if self._chat_viewport is not None and obj is self._chat_viewport and etype == QEvent.Type.Resize:
-            self._update_all_bubble_widths()
+            self._resize_debounce_timer.start()
             self._position_scroll_bottom_btn()
         elif self.chat_workspace is not None and obj is self.chat_workspace and etype == QEvent.Type.Resize:
             overlay = getattr(self, "drop_overlay", None)
@@ -661,8 +712,16 @@ class MainWindow(QMainWindow):
     def _handle_composer_submit(self, _text: str) -> None:
         self.on_click_send_message()
 
+    def _on_message_too_long(self, actual_len: int, max_len: int) -> None:
+        self.toast_manager.show_toast(
+            "Tin nhắn quá dài",
+            f"Tin nhắn ({actual_len:,} ký tự) vượt giới hạn {max_len:,} ký tự. Vui lòng chia nhỏ hoặc gửi bằng file.",
+            level="warning",
+            duration_ms=4500,
+        )
+
     def on_click_send_message(self) -> None:
-        """Gửi tin nhắn văn bản tới peer hiện đang được chọn."""
+        """Gửi tin nhắn văn bản tới peer hiện đang được chọn (không khóa Main Thread)."""
         if not self.current_partner:
             QMessageBox.warning(self, "Thông báo", "Vui lòng chọn một người trong danh sách để nhắn tin.")
             return
@@ -678,19 +737,34 @@ class MainWindow(QMainWindow):
         text = self.composer.text().strip()
         if not text:
             return
+        if len(text) > config.MAX_MESSAGE_CHARS:
+            self._on_message_too_long(len(text), config.MAX_MESSAGE_CHARS)
+            return
 
         target_name = self.current_partner.name
-        self.composer.clear()
+        if not self.send_message_callback:
+            self._on_send_message_result(target_name, text, True, "")
+            return
 
-        is_sent = True
-        if self.send_message_callback:
+        cb = self.send_message_callback
+
+        def _send_worker() -> None:
             try:
-                is_sent = self.send_message_callback(target_name, text)
+                ok = bool(cb(target_name, text))
+                self.sig_send_message_result.emit(target_name, text, ok, "")
             except Exception as e:
-                is_sent = False
-                self.append_system_log(f"Lỗi gửi tin tới {target_name}: {e}")
+                self.sig_send_message_result.emit(target_name, text, False, str(e))
+
+        threading.Thread(target=_send_worker, daemon=True).start()
+
+    @pyqtSlot(str, str, bool, str)
+    def _on_send_message_result(self, target_name: str, text: str, is_sent: bool, err_msg: str) -> None:
+        if err_msg:
+            self.append_system_log(f"Lỗi gửi tin tới {target_name}: {err_msg}")
 
         if is_sent:
+            if self.composer.text().strip() == text:
+                self.composer.clear()
             now_str = time.strftime("%H:%M:%S")
             msg_data = {
                 "kind": "text",
@@ -701,7 +775,9 @@ class MainWindow(QMainWindow):
                 "is_me": True,
             }
             self.chat_history[target_name].append(msg_data)
-            self._append_history_item(msg_data)
+            self._save_chat_history()
+            if self.current_partner and self.current_partner.name == target_name:
+                self._append_history_item(msg_data)
             self._update_peer_preview(target_name, text, now_str)
             self.composer.focus_input()
         else:
@@ -749,13 +825,15 @@ class MainWindow(QMainWindow):
         filename = os.path.basename(file_path)
         filesize = os.path.getsize(file_path)
         now_str = time.strftime("%H:%M:%S")
+        transfer_id = f"ul-{uuid.uuid4().hex[:10]}"
 
         # Đăng ký vào khay tiến độ đa file
-        self.transfer_tray.register_outbound(filename, filesize, file_path)
+        self.transfer_tray.register_outbound(filename, filesize, file_path, transfer_id=transfer_id)
 
         # Chèn thẻ file vào lịch sử chat
         file_entry = {
             "kind": "file",
+            "transfer_id": transfer_id,
             "sender": self.username,
             "filename": filename,
             "total_bytes": filesize,
@@ -767,6 +845,8 @@ class MainWindow(QMainWindow):
             "is_me": True,
         }
         self.chat_history[target_name].append(file_entry)
+        self._file_entries_by_id[transfer_id] = (target_name, file_entry)
+        self._save_chat_history()
         bubble = self._append_history_item(file_entry)
         if isinstance(bubble, FileBubbleWidget):
             self._active_file_bubbles[filename].append((file_entry, bubble))
@@ -775,10 +855,16 @@ class MainWindow(QMainWindow):
 
         if self.send_file_callback:
             try:
-                self.send_file_callback(target_name, file_path)
+                sig_params = inspect.signature(self.send_file_callback).parameters
+                if len(sig_params) >= 3:
+                    self.send_file_callback(target_name, file_path, transfer_id)
+                else:
+                    self.send_file_callback(target_name, file_path)
                 self.append_system_log(f"Bắt đầu gửi file '{filename}' tới {target_name}...")
             except Exception as e:
-                self.on_file_transfer_finished(filename, False, str(e))
+                self._on_file_transfer_finished_by_id(
+                    transfer_id, "upload", target_name, filename, False, str(e), file_path
+                )
         else:
             self.append_system_log(f"[MOCK] Đang mô phỏng gửi file '{filename}' tới {target_name}...")
 
@@ -806,6 +892,15 @@ class MainWindow(QMainWindow):
             return
 
         if not peer_name or peer_name not in self.peers:
+            return
+
+        if (
+            self.current_partner
+            and self.current_partner.name == peer_name
+            and self.chat_stack.currentIndex() == 1
+            and self.unread_counts.get(peer_name, 0) == 0
+        ):
+            self.composer.focus_input()
             return
 
         peer = self.peers[peer_name]
@@ -960,6 +1055,7 @@ class MainWindow(QMainWindow):
             "is_me": False,
         }
         self.chat_history[sender].append(msg_data)
+        self._save_chat_history()
         self._update_peer_preview(sender, text, now_str)
 
         if self.current_partner and self.current_partner.name == sender:
@@ -977,31 +1073,123 @@ class MainWindow(QMainWindow):
     @pyqtSlot(str, int)
     def update_unread_badge(self, sender: str, count: int) -> None:
         """Cập nhật số tin nhắn chưa đọc của một peer cụ thể."""
+        if self.current_partner and self.current_partner.name == sender:
+            return
         self.unread_counts[sender] = max(0, count)
         if sender in self._peer_widgets:
             self._peer_widgets[sender].set_unread(self.unread_counts[sender])
         self._sync_peer_order_and_empty_state()
 
+    def _find_displayed_widget_for_entry(self, entry: Dict) -> Optional[QWidget]:
+        for item, widget in self._displayed_items:
+            if item is entry:
+                return widget
+        return None
+
+    @pyqtSlot(str, str, str, str, int, int)
+    def _on_file_transfer_progress_by_id(
+        self,
+        transfer_id: str,
+        direction: str,
+        _peer_name: str,
+        filename: str,
+        current: int,
+        total: int,
+    ) -> None:
+        self.transfer_tray.update_progress_by_id(transfer_id, direction, filename, current, total)
+
+    @pyqtSlot(str, str, str, str, bool, str, str)
+    def _on_file_transfer_finished_by_id(
+        self,
+        transfer_id: str,
+        direction: str,
+        peer_name: str,
+        filename: str,
+        is_success: bool,
+        msg: str,
+        local_path: str,
+    ) -> None:
+        row = self.transfer_tray.mark_finished_by_id(
+            transfer_id, direction, filename, is_success, msg, config.DOWNLOAD_DIR, local_path=local_path
+        )
+        resolved_path = local_path or (row.local_path if row else "")
+        total_bytes = row.total_bytes if row else 0
+
+        entry_pair = self._file_entries_by_id.pop(transfer_id, None)
+        if entry_pair is not None:
+            _, entry = entry_pair
+            entry["status"] = "success" if is_success else "error"
+            entry["detail"] = msg
+            if resolved_path:
+                entry["local_path"] = resolved_path
+            widget = self._find_displayed_widget_for_entry(entry)
+            if isinstance(widget, FileBubbleWidget):
+                widget.update_status(entry["status"], msg, entry.get("local_path"))
+        elif direction == "download" and peer_name:
+            now_str = time.strftime("%H:%M:%S")
+            if not total_bytes and resolved_path and os.path.isfile(resolved_path):
+                total_bytes = os.path.getsize(resolved_path)
+            in_entry = {
+                "kind": "file",
+                "transfer_id": transfer_id,
+                "sender": peer_name,
+                "filename": filename,
+                "total_bytes": total_bytes,
+                "local_path": resolved_path if is_success else "",
+                "status": "success" if is_success else "error",
+                "detail": msg,
+                "time": now_str,
+                "ts": time.time(),
+                "is_me": False,
+            }
+            self.chat_history[peer_name].append(in_entry)
+            self._update_peer_preview(peer_name, f"[Tệp] {filename}", now_str)
+            if self.current_partner and self.current_partner.name == peer_name:
+                self._append_history_item(in_entry)
+            else:
+                self.unread_counts[peer_name] += 1
+                if peer_name in self._peer_widgets:
+                    self._peer_widgets[peer_name].set_unread(self.unread_counts[peer_name])
+                self._sync_peer_order_and_empty_state()
+
+        self._save_chat_history()
+        if is_success:
+            self.append_system_log(f"Hoàn tất file '{filename}': {msg}")
+            self.toast_manager.show_toast(
+                "Truyền tệp hoàn tất",
+                f"{filename}" + (f" — {msg}" if msg else ""),
+                level="success",
+            )
+        else:
+            self.append_system_log(f"Lỗi file '{filename}': {msg}")
+            self.toast_manager.show_toast(
+                "Lỗi truyền tệp",
+                f"{filename}: {msg}",
+                level="error",
+                duration_ms=5000,
+            )
+
     @pyqtSlot(str, int, int)
     def update_file_progress(self, filename: str, current: int, total: int) -> None:
-        """Cập nhật tiến độ truyền file song song trên FileTransferTray."""
+        """Cập nhật tiến độ truyền file song song trên FileTransferTray (legacy fallback)."""
         self.transfer_tray.update_progress(filename, current, total)
 
     @pyqtSlot(str, bool, str)
     def on_file_transfer_finished(self, filename: str, is_success: bool, msg: str) -> None:
-        """Xử lý khi hoàn thành hoặc có lỗi trong quá trình gửi/nhận file."""
+        """Xử lý khi hoàn thành hoặc có lỗi trong quá trình gửi/nhận file (legacy fallback)."""
         row = self.transfer_tray.mark_finished(filename, is_success, msg, config.DOWNLOAD_DIR)
 
-        # Cập nhật card file inline tương ứng nếu là file gửi đi
         queue = self._active_file_bubbles.get(filename)
         if queue:
-            entry, bubble = queue.popleft()
+            entry, _old_bubble = queue.popleft()
             entry["status"] = "success" if is_success else "error"
             entry["detail"] = msg
-            if row.local_path:
+            if row and row.local_path:
                 entry["local_path"] = row.local_path
-            if any(b is bubble for _, b in self._displayed_items):
-                bubble.update_status(entry["status"], msg, entry.get("local_path"))
+            widget = self._find_displayed_widget_for_entry(entry)
+            if isinstance(widget, FileBubbleWidget):
+                widget.update_status(entry["status"], msg, entry.get("local_path"))
+        self._save_chat_history()
 
         if is_success:
             self.append_system_log(f"Hoàn tất file '{filename}': {msg}")
@@ -1274,6 +1462,61 @@ class MainWindow(QMainWindow):
         sb = self.chat_scroll.verticalScrollBar()
         sb.setValue(sb.maximum())
         self.btn_scroll_bottom.setVisible(False)
+
+    # ==========================================================================
+    # LƯU / TẢI LỊCH SỬ TRÒ CHUYỆN CỤC BỘ (BUG-22)
+    # ==========================================================================
+    def _history_file_path(self) -> str:
+        safe_user = re.sub(r"[^A-Za-z0-9._-]+", "_", self.username.strip()) or "User"
+        return os.path.join(config.HISTORY_DIR, f"{safe_user}.json")
+
+    def _load_chat_history(self) -> None:
+        path = self._history_file_path()
+        if not os.path.isfile(path):
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return
+            for peer_name, items in data.items():
+                if not isinstance(items, list):
+                    continue
+                cleaned_items: List[Dict] = []
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("kind") == "file" and item.get("status") == "sending":
+                        item["status"] = "error"
+                        item["detail"] = "Bị gián đoạn khi đóng ứng dụng"
+                    cleaned_items.append(item)
+                if cleaned_items:
+                    self.chat_history[peer_name] = cleaned_items
+                    last = cleaned_items[-1]
+                    prev_text = (
+                        f"[Tệp] {last.get('filename', 'file')}"
+                        if last.get("kind") == "file"
+                        else str(last.get("text", ""))
+                    )
+                    self._peer_last_preview[peer_name] = (prev_text, str(last.get("time", "")))
+        except Exception:
+            pass
+
+    def _save_chat_history(self) -> None:
+        try:
+            os.makedirs(config.HISTORY_DIR, exist_ok=True)
+            path = self._history_file_path()
+            tmp_path = f"{path}.tmp"
+            serializable = {k: list(v[-500:]) for k, v in self.chat_history.items() if v}
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(serializable, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_path, path)
+        except Exception:
+            pass
+
+    def closeEvent(self, event) -> None:
+        self._save_chat_history()
+        super().closeEvent(event)
 
 
 # ==============================================================================

@@ -55,6 +55,12 @@ def _sanitize_field(value: str) -> str:
     """Tránh ký tự '|' hoặc xuống dòng lọt vào trường header làm vỡ format."""
     return value.replace(DELIMITER, "_").replace("\r", "").replace("\n", "")
 
+
+def sanitize_name(value: str, default: str = "User") -> str:
+    """Chuẩn hóa tên hiển thị đồng bộ giữa UDPBroadcaster, UDPListener và app.py."""
+    cleaned = _sanitize_field(value or "").strip()
+    return cleaned if cleaned else default
+
 def pack_msg(sender_name: str, text: str) -> bytes:
     """Đóng gói: MSG|sender_name|byte_length\\n<payload_utf8>"""
     safe_sender = _sanitize_field(sender_name)

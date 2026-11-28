@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 import time
-from typing import List, Optional
+from typing import List, Optional, Set
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics
@@ -54,8 +54,10 @@ class TransferRowWidget(QFrame):
         local_path: str = "",
         palette: ThemePalette = LIGHT_PALETTE,
         parent: Optional[QWidget] = None,
+        transfer_id: str = "",
     ):
         super().__init__(parent)
+        self.transfer_id = transfer_id
         self.filename = filename
         self.direction = direction
         self.total_bytes = max(0, total_bytes)
@@ -146,6 +148,7 @@ class TransferRowWidget(QFrame):
             self._refresh_elided_title()
 
     def update_progress(self, current_bytes: int, total_bytes: int) -> None:
+        prev_state = self.state
         self.state = "running"
         self.current_bytes = max(0, current_bytes)
         self.total_bytes = max(0, total_bytes)
@@ -168,7 +171,8 @@ class TransferRowWidget(QFrame):
         self.lbl_meta.setText(
             f"{format_bytes(self.current_bytes)} / {format_bytes(self.total_bytes)}{speed_part} · {pct}%"
         )
-        self._sync_colors()
+        if prev_state != "running":
+            self._sync_colors()
 
     def mark_finished(self, is_success: bool, message: str, local_path: str = "") -> None:
         if local_path:
@@ -255,6 +259,7 @@ class FileTransferTray(QFrame):
         super().__init__(parent)
         self._palette = palette
         self._rows: List[TransferRowWidget] = []
+        self._dismissed_ids: Set[str] = set()
 
         self.setObjectName("FileTransferTray")
         self._build_ui()
@@ -302,6 +307,14 @@ class FileTransferTray(QFrame):
     def rows(self) -> List[TransferRowWidget]:
         return list(self._rows)
 
+    def _find_row_by_id(self, transfer_id: str) -> Optional[TransferRowWidget]:
+        if not transfer_id:
+            return None
+        for row in reversed(self._rows):
+            if row.transfer_id == transfer_id:
+                return row
+        return None
+
     def _find_active_row(self, filename: str, prefer_direction: Optional[str] = None) -> Optional[TransferRowWidget]:
         for row in reversed(self._rows):
             if row.state == "running" and row.filename == filename:
@@ -312,17 +325,91 @@ class FileTransferTray(QFrame):
                 return row
         return None
 
-    def register_outbound(self, filename: str, total_bytes: int, local_path: str) -> TransferRowWidget:
+    def register_outbound(
+        self,
+        filename: str,
+        total_bytes: int,
+        local_path: str,
+        transfer_id: str = "",
+    ) -> TransferRowWidget:
         row = TransferRowWidget(
             filename=filename,
             direction="upload",
             total_bytes=total_bytes,
             local_path=local_path,
             palette=self._palette,
+            transfer_id=transfer_id,
         )
         row.dismissed.connect(self._remove_row)
         self._rows.append(row)
         self.rows_layout.addWidget(row)
+        self._sync_tray_state()
+        return row
+
+    def update_progress_by_id(
+        self,
+        transfer_id: str,
+        direction: str,
+        filename: str,
+        current_bytes: int,
+        total_bytes: int,
+    ) -> Optional[TransferRowWidget]:
+        if transfer_id and transfer_id in self._dismissed_ids:
+            return None
+        row = self._find_row_by_id(transfer_id) if transfer_id else self._find_active_row(filename, direction)
+        if row is None:
+            row = TransferRowWidget(
+                filename=filename,
+                direction=direction,
+                total_bytes=total_bytes,
+                local_path="",
+                palette=self._palette,
+                transfer_id=transfer_id,
+            )
+            row.dismissed.connect(self._remove_row)
+            self._rows.append(row)
+            self.rows_layout.addWidget(row)
+
+        row.update_progress(current_bytes, total_bytes)
+        self._sync_tray_state()
+        return row
+
+    def mark_finished_by_id(
+        self,
+        transfer_id: str,
+        direction: str,
+        filename: str,
+        is_success: bool,
+        message: str,
+        fallback_dir: str,
+        local_path: str = "",
+    ) -> Optional[TransferRowWidget]:
+        if transfer_id and transfer_id in self._dismissed_ids:
+            self._dismissed_ids.discard(transfer_id)
+            return None
+        row = self._find_row_by_id(transfer_id) if transfer_id else self._find_active_row(filename, direction)
+        if row is None:
+            row = TransferRowWidget(
+                filename=filename,
+                direction=direction,
+                total_bytes=0,
+                local_path=local_path,
+                palette=self._palette,
+                transfer_id=transfer_id,
+            )
+            row.dismissed.connect(self._remove_row)
+            self._rows.append(row)
+            self.rows_layout.addWidget(row)
+
+        resolved_path = local_path or row.local_path
+        if not resolved_path or not os.path.exists(resolved_path):
+            candidate = os.path.join(fallback_dir, filename)
+            if os.path.exists(candidate):
+                resolved_path = candidate
+            elif is_success and os.path.isdir(fallback_dir):
+                resolved_path = fallback_dir
+
+        row.mark_finished(is_success, message, local_path=resolved_path)
         self._sync_tray_state()
         return row
 
@@ -382,6 +469,8 @@ class FileTransferTray(QFrame):
             self._remove_row(row)
 
     def _remove_row(self, row: TransferRowWidget) -> None:
+        if row.state == "running" and row.transfer_id:
+            self._dismissed_ids.add(row.transfer_id)
         if row in self._rows:
             self._rows.remove(row)
         self.rows_layout.removeWidget(row)

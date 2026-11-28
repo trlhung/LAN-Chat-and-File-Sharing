@@ -20,7 +20,7 @@ import socket
 import threading
 from typing import Dict, Optional
 from network.protocol import pack_msg, pack_bye
-from config import TCP_SOCK_TIMEOUT
+from config import TCP_SEND_TIMEOUT, TCP_SOCK_TIMEOUT
 
 class TCPSender:
 
@@ -56,7 +56,7 @@ class TCPSender:
         try:
             sock.settimeout(TCP_SOCK_TIMEOUT)       # tránh treo mãi nếu peer không phản hồi
             sock.connect((ip, port))
-            sock.settimeout(None)      # trả lại chế độ bình thường sau khi kết nối xong
+            sock.settimeout(TCP_SEND_TIMEOUT)       # tránh treo vô hạn khi half-open TCP lúc sendall
         except (ConnectionRefusedError, TimeoutError, OSError) as e:
             print(f"[TCPSender] Không thể kết nối tới {peer_key}: {e}")
             try:
@@ -88,7 +88,7 @@ class TCPSender:
             data = pack_msg(sender_name, text)
             sock.sendall(data)
             return True
-        except (BrokenPipeError, ConnectionResetError, OSError) as e:
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, socket.timeout, OSError) as e:
             print(f"[TCPSender] Lỗi gửi tin nhắn: {e}")
             self._remove_socket(sock)
             return False

@@ -7,6 +7,7 @@ from typing import Optional
 from PyQt6.QtCore import QPoint, Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -16,6 +17,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+import config
 from gui.icons import get_icon
 from gui.theme import LIGHT_PALETTE, ThemePalette
 
@@ -129,6 +131,7 @@ class MessageComposer(QFrame):
     """Thanh soạn thảo tin nhắn hiện đại kèm đính kèm file, bảng emoji và nút gửi gradient."""
 
     message_submitted = pyqtSignal(str)
+    message_too_long = pyqtSignal(int, int)
     attach_clicked = pyqtSignal()
 
     def __init__(self, palette: ThemePalette = LIGHT_PALETTE, parent: Optional[QWidget] = None):
@@ -193,8 +196,25 @@ class MessageComposer(QFrame):
             self.emoji_popup.hide()
             return
         self.emoji_popup.adjustSize()
-        anchor = self.btn_emoji.mapToGlobal(QPoint(0, -self.emoji_popup.height() - 8))
-        self.emoji_popup.move(anchor)
+        popup_w = self.emoji_popup.width()
+        popup_h = self.emoji_popup.height()
+
+        btn_top_left = self.btn_emoji.mapToGlobal(QPoint(0, 0))
+        btn_bottom_left = self.btn_emoji.mapToGlobal(QPoint(0, self.btn_emoji.height()))
+        x = btn_top_left.x()
+        y = btn_top_left.y() - popup_h - 8
+
+        screen = QApplication.screenAt(btn_top_left) or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if y < avail.top() + 8:
+                y = btn_bottom_left.y() + 8
+            max_x = max(avail.left() + 4, avail.right() - popup_w - 4)
+            max_y = max(avail.top() + 4, avail.bottom() - popup_h - 4)
+            x = max(avail.left() + 4, min(x, max_x))
+            y = max(avail.top() + 4, min(y, max_y))
+
+        self.emoji_popup.move(QPoint(x, y))
         self.emoji_popup.show()
 
     def _insert_emoji(self, emoji_str: str) -> None:
@@ -205,8 +225,12 @@ class MessageComposer(QFrame):
         if not self._enabled:
             return
         content = self.text_input.toPlainText().strip()
-        if content:
-            self.message_submitted.emit(content)
+        if not content:
+            return
+        if len(content) > config.MAX_MESSAGE_CHARS:
+            self.message_too_long.emit(len(content), config.MAX_MESSAGE_CHARS)
+            return
+        self.message_submitted.emit(content)
 
     def _on_focus_changed(self, focused: bool) -> None:
         self._focused = focused

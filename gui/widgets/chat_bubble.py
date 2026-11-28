@@ -39,15 +39,19 @@ _URL_RE = re.compile(r"(https?://[^\s<]+)")
 
 
 def _format_message_html(raw_text: str, link_color: str) -> str:
-    """Escape HTML an toàn, giữ xuống dòng và làm nổi bật URL http/https."""
-    escaped = html.escape(raw_text or "")
-
-    def _replace_url(match: re.Match) -> str:
-        url = match.group(1)
-        return f'<a href="{url}" style="color: {link_color}; text-decoration: underline;">{url}</a>'
-
-    linked = _URL_RE.sub(_replace_url, escaped)
-    return linked.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
+    """Escape HTML an toàn, giữ xuống dòng và làm nổi bật URL http/https (không hỏng '&')."""
+    parts = _URL_RE.split(raw_text or "")
+    out = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            href = html.escape(part, quote=True)
+            label = html.escape(part)
+            out.append(
+                f'<a href="{href}" style="color: {link_color}; text-decoration: underline;">{label}</a>'
+            )
+        else:
+            out.append(html.escape(part))
+    return "".join(out).replace("\r\n", "\n").replace("\r", "\n").replace("\n", "<br>")
 
 
 def _corner_radii(is_me: bool, group_pos: str) -> Tuple[float, float, float, float]:
@@ -510,12 +514,15 @@ class FileBubbleWidget(QWidget):
     def _sync_status_text(self) -> None:
         size_str = format_bytes(self._total_bytes)
         if self._status == "sending":
-            text = f"{size_str} · Đang gửi..."
+            verb = "Đang gửi..." if self._is_me else "Đang nhận..."
+            text = f"{size_str} · {verb}"
         elif self._status == "success":
-            text = f"{size_str} · Đã gửi thành công"
+            verb = "Đã gửi thành công" if self._is_me else "Đã nhận thành công"
+            text = f"{size_str} · {verb}"
         else:
             reason = f" ({self._detail})" if self._detail else ""
-            text = f"{size_str} · Gửi thất bại{reason}"
+            verb = "Gửi thất bại" if self._is_me else "Nhận thất bại"
+            text = f"{size_str} · {verb}{reason}"
         self.lbl_status.setText(text)
 
         has_path = bool(self._local_path and os.path.exists(self._local_path))

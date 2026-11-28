@@ -19,6 +19,7 @@ Nhiệm vụ:
 import os
 import socket
 import threading
+import uuid
 from typing import Callable, Optional
 import config
 from network.protocol import pack_file_start, pack_file_chunk, pack_file_end
@@ -34,8 +35,14 @@ class FileSenderThread(threading.Thread):
         file_path: str,
         progress_callback: Optional[Callable[[str, int, int], None]] = None,
         finished_callback: Optional[Callable[[str, bool, str], None]] = None,
+        transfer_id: Optional[str] = None,
+        event_callback: Optional[Callable[[str, str, str, int, int, str], None]] = None,
     ):
-        """Luồng mở kết nối TCP riêng, đọc file theo chunk (64KB), gửi FILE_START/CHUNK/END."""
+        """
+        Luồng mở kết nối TCP riêng, đọc file theo chunk (64KB), gửi FILE_START/CHUNK/END.
+        Lưu ý (INFO-01): progress_callback, finished_callback và event_callback được gọi từ
+        worker thread nên phải thread-safe (ví dụ chỉ emit PyQt signal).
+        """
         super().__init__(daemon=True)
         self.peer_ip = peer_ip
         self.peer_port = peer_port
@@ -43,6 +50,8 @@ class FileSenderThread(threading.Thread):
         self.file_path = file_path
         self.progress_callback = progress_callback
         self.finished_callback = finished_callback
+        self.transfer_id = transfer_id or f"ul-{uuid.uuid4().hex[:10]}"
+        self.event_callback = event_callback
         self.chunk_size = config.CHUNK_SIZE
 
     def run(self) -> None:
@@ -59,7 +68,7 @@ class FileSenderThread(threading.Thread):
             sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             sock.settimeout(config.TCP_SOCK_TIMEOUT)
             sock.connect((self.peer_ip, self.peer_port))
-            sock.settimeout(None)
+            sock.settimeout(max(config.TCP_SEND_TIMEOUT, 15.0))
 
             # 1. Gửi frame báo bắt đầu file
             sock.sendall(pack_file_start(self.sender_name, filename, filesize))
@@ -69,6 +78,8 @@ class FileSenderThread(threading.Thread):
             if filesize == 0:
                 if self.progress_callback:
                     self.progress_callback(filename, 0, 0)
+                if self.event_callback:
+                    self.event_callback(self.transfer_id, "progress", filename, 0, 0, "")
             else:
                 with open(self.file_path, "rb") as f:
                     while sent_bytes < filesize:
@@ -79,16 +90,26 @@ class FileSenderThread(threading.Thread):
                         sent_bytes += len(chunk)
                         if self.progress_callback:
                             self.progress_callback(filename, sent_bytes, filesize)
+                        if self.event_callback:
+                            self.event_callback(
+                                self.transfer_id, "progress", filename, sent_bytes, filesize, ""
+                            )
 
             # 3. Gửi frame báo kết thúc file
             sock.sendall(pack_file_end(filename))
 
             if self.finished_callback:
                 self.finished_callback(filename, True, "Gửi file thành công")
+            if self.event_callback:
+                self.event_callback(
+                    self.transfer_id, "completed", filename, sent_bytes, filesize, "Gửi file thành công"
+                )
 
         except Exception as e:
             if self.finished_callback:
                 self.finished_callback(filename, False, str(e))
+            if self.event_callback:
+                self.event_callback(self.transfer_id, "failed", filename, 0, 0, str(e))
         finally:
             if sock is not None:
                 try:

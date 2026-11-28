@@ -40,18 +40,32 @@ REAPER_INTERVAL: float = 1.0
 # Thread Timeout
 THREAD_TIMEOUT: float = 2.0
 
-# TCP socket timeout
+# TCP socket timeout khi connect
 TCP_SOCK_TIMEOUT: float = 2.0
+
+# TCP socket timeout khi gửi dữ liệu (tránh treo vô hạn khi half-open TCP)
+TCP_SEND_TIMEOUT: float = 5.0
 
 
 # ==========================================
-# 3. CẤU HÌNH TRUYỀN FILE (FILE TRANSFER)
+# 3. GIỚI HẠN AN TOÀN GIAO THỨC & TIN NHẮN
+# ==========================================
+MAX_MSG_BYTES: int = 2 * 1024 * 1024      # 2 MB cho 1 tin nhắn văn bản
+MAX_CHUNK_BYTES: int = 1 * 1024 * 1024    # 1 MB cho 1 frame FILE_CHUNK
+MAX_MESSAGE_CHARS: int = 10000            # Giới hạn ký tự ô nhập tin nhắn
+
+
+# ==========================================
+# 4. CẤU HÌNH TRUYỀN FILE & LỊCH SỬ
 # ==========================================
 # Kích thước mỗi khối chia nhỏ file khi gửi (64 KB)
 CHUNK_SIZE: int = 64 * 1024
 
 # Thư mục mặc định lưu các file nhận được
 DOWNLOAD_DIR: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "downloads")
+
+# Thư mục lưu lịch sử trò chuyện cục bộ theo tài khoản (ngoài workspace repo)
+HISTORY_DIR: str = os.path.join(os.path.expanduser("~"), ".lan_chat_history")
 
 # Tự động tạo thư mục downloads nếu chưa có
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)

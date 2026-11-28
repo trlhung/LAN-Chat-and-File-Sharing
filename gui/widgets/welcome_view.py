@@ -2,6 +2,7 @@
 gui/widgets/welcome_view.py - Màn hình chào mừng khi chưa chọn người trò chuyện.
 """
 
+import html
 from typing import Optional
 
 from PyQt6.QtCore import QRectF, Qt
@@ -133,9 +134,11 @@ class WelcomeView(QWidget):
         row_top.addWidget(self.lbl_scan_status, 1)
         card_layout.addLayout(row_top)
 
+        safe_user = html.escape(self._username)
+        safe_ip = html.escape(self._my_ip)
         self.lbl_meta = QLabel(
-            f"Tài khoản: <b>{self._username}</b>  ·  "
-            f"TCP: <b>{self._my_ip}:{self._my_tcp_port}</b>  ·  "
+            f"Tài khoản: <b>{safe_user}</b>  ·  "
+            f"TCP: <b>{safe_ip}:{self._my_tcp_port}</b>  ·  "
             f"UDP Broadcast: <b>{config.DEFAULT_UDP_PORT}</b>"
         )
         self.lbl_meta.setTextFormat(Qt.TextFormat.RichText)
