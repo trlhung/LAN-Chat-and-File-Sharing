@@ -5,18 +5,20 @@ gui/widgets/welcome_view.py - Màn hình chào mừng khi chưa chọn người 
 import html
 from typing import Optional
 
-from PyQt6.QtCore import QRectF, Qt
+from PyQt6.QtCore import QEvent, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 import config
-from gui.icons import get_pixmap
+from gui.icons import get_icon, get_pixmap
 from gui.theme import LIGHT_PALETTE, ThemePalette
 
 
@@ -65,7 +67,9 @@ class _GradientLogoWidget(QWidget):
 
 
 class WelcomeView(QWidget):
-    """Giao diện trống (Empty State) hiển thị thông tin kết nối LAN và hướng dẫn nhanh."""
+    """Giao diện trống (Empty State) hiển thị thông tin kết nối LAN, hướng dẫn và thanh Slash Command."""
+
+    command_submitted = pyqtSignal(str)
 
     def __init__(
         self,
@@ -76,19 +80,26 @@ class WelcomeView(QWidget):
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
+        self.setObjectName("WelcomeViewRoot")
         self._username = username
         self._my_ip = my_ip
         self._my_tcp_port = my_tcp_port
         self._palette = palette
         self._peer_count = 0
+        self._cmd_focused = False
 
         self._build_ui()
         self.apply_theme(palette)
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 32, 32, 32)
-        outer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        body_container = QWidget()
+        body_layout = QVBoxLayout(body_container)
+        body_layout.setContentsMargins(32, 24, 32, 16)
+        body_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         center_col = QVBoxLayout()
         center_col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
@@ -163,7 +174,90 @@ class WelcomeView(QWidget):
         center_col.addSpacing(4)
         center_col.addLayout(chips_row)
 
-        outer.addLayout(center_col)
+        body_layout.addLayout(center_col)
+        outer.addWidget(body_container, 1)
+
+        # Thanh Slash Command ở cạnh dưới giống MessageComposer
+        cmd_container = QWidget()
+        cmd_outer = QVBoxLayout(cmd_container)
+        cmd_outer.setContentsMargins(14, 8, 14, 12)
+        cmd_outer.setSpacing(0)
+
+        self.cmd_pill = QFrame()
+        self.cmd_pill.setObjectName("WelcomeCmdPill")
+        pill_layout = QHBoxLayout(self.cmd_pill)
+        pill_layout.setContentsMargins(14, 5, 8, 5)
+        pill_layout.setSpacing(0)
+
+        self.lbl_slash = QLabel("/")
+        self.lbl_slash.setTextFormat(Qt.TextFormat.PlainText)
+        slash_font = QFont(self.font())
+        slash_font.setBold(True)
+        slash_font.setPixelSize(14)
+        self.lbl_slash.setFont(slash_font)
+
+        self.cmd_input = QLineEdit()
+        self.cmd_input.setObjectName("WelcomeCmdInput")
+        self.cmd_input.setFrame(False)
+        self.cmd_input.setPlaceholderText("help để xem danh sách lệnh")
+        inp_font = QFont(self.font())
+        inp_font.setPixelSize(13)
+        self.cmd_input.setFont(inp_font)
+        self.cmd_input.setMinimumHeight(34)
+        self.cmd_input.installEventFilter(self)
+        self.cmd_input.textEdited.connect(self._on_cmd_text_edited)
+        self.cmd_input.returnPressed.connect(self._submit_command)
+
+        self.btn_cmd_send = QPushButton()
+        self.btn_cmd_send.setObjectName("WelcomeCmdSendBtn")
+        self.btn_cmd_send.setFixedSize(36, 36)
+        self.btn_cmd_send.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_cmd_send.setToolTip("Thực thi lệnh (Enter)")
+        self.btn_cmd_send.clicked.connect(self._submit_command)
+
+        pill_layout.addWidget(self.lbl_slash, 0, Qt.AlignmentFlag.AlignVCenter)
+        pill_layout.addWidget(self.cmd_input, 1, Qt.AlignmentFlag.AlignVCenter)
+        pill_layout.addSpacing(6)
+        pill_layout.addWidget(self.btn_cmd_send, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        cmd_outer.addWidget(self.cmd_pill)
+        outer.addWidget(cmd_container, 0)
+
+    def _on_cmd_text_edited(self, text: str) -> None:
+        if text.startswith("/"):
+            cleaned = text.lstrip("/")
+            if cleaned != text:
+                pos = self.cmd_input.cursorPosition()
+                removed = len(text) - len(cleaned)
+                self.cmd_input.setText(cleaned)
+                self.cmd_input.setCursorPosition(max(0, pos - removed))
+
+    def _submit_command(self) -> None:
+        raw = self.cmd_input.text().strip()
+        if not raw:
+            return
+        cmd = "/" + raw.lstrip("/")
+        self.cmd_input.clear()
+        self.command_submitted.emit(cmd)
+
+    def set_command_text(self, cmd: str) -> None:
+        cleaned = (cmd or "").lstrip("/")
+        self.cmd_input.setText(cleaned)
+        self.cmd_input.setCursorPosition(len(cleaned))
+        self.cmd_input.setFocus()
+
+    def focus_command_input(self) -> None:
+        self.cmd_input.setFocus()
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.cmd_input:
+            if event.type() == QEvent.Type.FocusIn:
+                self._cmd_focused = True
+                self._sync_cmd_pill_style()
+            elif event.type() == QEvent.Type.FocusOut:
+                self._cmd_focused = False
+                self._sync_cmd_pill_style()
+        return super().eventFilter(obj, event)
 
     def update_peer_count(self, count: int) -> None:
         self._peer_count = max(0, count)
@@ -172,10 +266,21 @@ class WelcomeView(QWidget):
         else:
             self.lbl_scan_status.setText(f"Đã phát hiện {self._peer_count} thiết bị đang hoạt động")
 
+    def _sync_cmd_pill_style(self) -> None:
+        p = self._palette
+        border_col = p.accent_bright if self._cmd_focused else p.border_strong
+        self.cmd_pill.setStyleSheet(
+            f"#WelcomeCmdPill {{"
+            f"  background-color: {p.bg_surface};"
+            f"  border: 1.5px solid {border_col};"
+            f"  border-radius: 20px;"
+            f"}}"
+        )
+
     def apply_theme(self, palette: ThemePalette) -> None:
         self._palette = palette
         self.logo.apply_theme(palette)
-        self.setStyleSheet(f"background-color: {palette.bg_chat_canvas};")
+        self.setStyleSheet(f"#WelcomeViewRoot {{ background-color: {palette.bg_chat_canvas}; }}")
 
         self.lbl_title.setStyleSheet(f"color: {palette.text_primary}; background: transparent;")
         self.lbl_desc.setStyleSheet(f"color: {palette.text_secondary}; font-size: 13px; background: transparent;")
@@ -201,3 +306,23 @@ class WelcomeView(QWidget):
         )
         for chip in self._chips:
             chip.setStyleSheet(chip_style)
+
+        self._sync_cmd_pill_style()
+        self.lbl_slash.setStyleSheet(f"color: {palette.accent}; background: transparent;")
+        self.cmd_input.setStyleSheet(
+            f"#WelcomeCmdInput {{"
+            f"  background: transparent;"
+            f"  color: {palette.text_primary};"
+            f"  border: none;"
+            f"  padding: 4px 2px;"
+            f"}}"
+        )
+        self.btn_cmd_send.setIcon(get_icon("send", "#FFFFFF", 16))
+        self.btn_cmd_send.setStyleSheet(
+            f"#WelcomeCmdSendBtn {{"
+            f"  background-color: {palette.accent};"
+            f"  border: none;"
+            f"  border-radius: 18px;"
+            f"}}"
+            f"#WelcomeCmdSendBtn:hover {{ background-color: {palette.accent_bright}; }}"
+        )

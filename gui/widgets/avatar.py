@@ -66,11 +66,11 @@ class AvatarWidget(QWidget):
         self.update()
 
     def _status_color(self) -> QColor:
-        if self._status == "online":
-            return QColor(self._palette.status_online)
         if self._status == "away":
             return QColor(self._palette.status_away)
-        return QColor(self._palette.status_offline)
+        if self._status == "offline":
+            return QColor(self._palette.status_offline)
+        return QColor(self._palette.status_online)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)

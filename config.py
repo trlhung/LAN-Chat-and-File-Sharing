@@ -50,7 +50,7 @@ TCP_SEND_TIMEOUT: float = 5.0
 # ==========================================
 # 3. GIỚI HẠN AN TOÀN GIAO THỨC & TIN NHẮN
 # ==========================================
-MAX_MSG_BYTES: int = 2 * 1024 * 1024      # 2 MB cho 1 tin nhắn văn bản
+MAX_MSG_BYTES: int = 64 * 1024           # 64 KB cho 1 tin nhắn văn bản (khớp MAX_MESSAGE_CHARS = 10000)
 MAX_CHUNK_BYTES: int = 1 * 1024 * 1024    # 1 MB cho 1 frame FILE_CHUNK
 MAX_MESSAGE_CHARS: int = 10000            # Giới hạn ký tự ô nhập tin nhắn
 

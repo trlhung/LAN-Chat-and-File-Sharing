@@ -30,9 +30,9 @@ def parse_hello_packet(raw_text: str, sender_ip: str) -> Optional[PeerInfo]:
         if len(parts) == 4 and parts[0] == TYPE_HELLO:
             name = parts[1].strip()
             tcp_port = int(parts[2])
-            status = parts[3].strip()
+            status = parts[3].strip().lower()
 
-            if not name or not status or not (1 <= tcp_port <= 65535):
+            if not name or status not in ("online", "away") or not (1 <= tcp_port <= 65535):
                 return None
 
             return PeerInfo(

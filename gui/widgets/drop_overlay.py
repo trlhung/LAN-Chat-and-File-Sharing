@@ -41,6 +41,7 @@ class DropOverlay(QFrame):
         self.lbl_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.lbl_sub = QLabel()
+        self.lbl_sub.setTextFormat(Qt.TextFormat.PlainText)
         s_font = QFont(self.font())
         s_font.setPixelSize(13)
         self.lbl_sub.setFont(s_font)

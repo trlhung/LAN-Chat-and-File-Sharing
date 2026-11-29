@@ -35,6 +35,7 @@ class AutoResizeTextEdit(QPlainTextEdit):
 
     send_requested = pyqtSignal()
     focus_changed = pyqtSignal(bool)
+    text_too_long = pyqtSignal(int, int)
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -54,6 +55,17 @@ class AutoResizeTextEdit(QPlainTextEdit):
                 event.accept()
                 return
         super().keyPressEvent(event)
+
+    def insertFromMimeData(self, source) -> None:
+        if source is None or not source.hasText():
+            return
+        pasted = source.text()
+        cur_len = len(self.toPlainText()) - len(self.textCursor().selectedText())
+        total_len = cur_len + len(pasted)
+        if total_len > config.MAX_MESSAGE_CHARS:
+            self.text_too_long.emit(total_len, config.MAX_MESSAGE_CHARS)
+            return
+        self.insertPlainText(pasted)
 
     def focusInEvent(self, event) -> None:
         super().focusInEvent(event)
@@ -169,9 +181,10 @@ class MessageComposer(QFrame):
         self.btn_emoji.clicked.connect(self._toggle_emoji_popup)
 
         self.text_input = AutoResizeTextEdit()
-        self.text_input.setPlaceholderText("Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)")
+        self.text_input.setPlaceholderText("Nhập tin nhắn hoặc /help... (Enter để gửi, Shift+Enter xuống dòng)")
         self.text_input.send_requested.connect(self._emit_message)
         self.text_input.focus_changed.connect(self._on_focus_changed)
+        self.text_input.text_too_long.connect(self.message_too_long.emit)
 
         self.btn_send = QPushButton()
         self.btn_send.setFixedSize(36, 36)
@@ -246,7 +259,7 @@ class MessageComposer(QFrame):
         if placeholder is not None:
             self.text_input.setPlaceholderText(placeholder)
         elif enabled:
-            self.text_input.setPlaceholderText("Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)")
+            self.text_input.setPlaceholderText("Nhập tin nhắn hoặc /help... (Enter để gửi, Shift+Enter xuống dòng)")
         else:
             self.text_input.setPlaceholderText("Chọn một peer đang online để bắt đầu nhắn tin...")
 
@@ -259,7 +272,11 @@ class MessageComposer(QFrame):
         return self.text_input.toPlainText()
 
     def set_text(self, value: str) -> None:
-        self.text_input.setPlainText(value)
+        val = value or ""
+        if len(val) > config.MAX_MESSAGE_CHARS:
+            self.message_too_long.emit(len(val), config.MAX_MESSAGE_CHARS)
+            return
+        self.text_input.setPlainText(val)
 
     def clear(self) -> None:
         self.text_input.clear()
