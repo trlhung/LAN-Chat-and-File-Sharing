@@ -19,5 +19,9 @@ Thumbs.db
 # Runtime downloads (tự động tạo bởi config.py)
 downloads/
 
+# PyInstaller build outputs
+build/
+dist/
+
 # Logs
 *.log

@@ -4,6 +4,8 @@ Tuân thủ đặc tả kỹ thuật từ Assignment Brief và Kế hoạch tri�
 """
 
 import os
+import sys
+import tempfile
 
 # ==========================================
 # 1. CẤU HÌNH MẠNG (PORTS & IPS)
@@ -13,6 +15,10 @@ DEFAULT_UDP_PORT: int = 9999
 
 # Cổng TCP mặc định để lắng nghe kết nối chat và nhận file
 DEFAULT_TCP_PORT: int = 5000
+
+# Dải cổng TCP quét nhanh trên hộp thoại khởi chạy (Startup Dialog)
+PORT_SCAN_START: int = 5000
+PORT_SCAN_END: int = 5020
 
 # Địa chỉ IP Broadcast (gửi tới toàn bộ máy trong mạng LAN)
 BROADCAST_IP: str = "255.255.255.255"
@@ -56,16 +62,54 @@ MAX_MESSAGE_CHARS: int = 10000            # Giới hạn ký tự ô nhập tin 
 
 
 # ==========================================
-# 4. CẤU HÌNH TRUYỀN FILE & LỊCH SỬ
+# 4. CẤU HÌNH TRUYỀN FILE, TÀI NGUYÊN & LỊCH SỬ
 # ==========================================
 # Kích thước mỗi khối chia nhỏ file khi gửi (64 KB)
 CHUNK_SIZE: int = 64 * 1024
 
+
+def get_app_base_dir() -> str:
+    """Thư mục chứa file thực thi (.exe khi đóng gói PyInstaller) hoặc thư mục gốc project."""
+    if getattr(sys, "frozen", False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_resource_path(relative_path: str) -> str:
+    """Đường dẫn tới tài nguyên đóng gói kèm ứng dụng (hỗ trợ cả chạy .py, --onedir và --onefile)."""
+    if getattr(sys, "frozen", False):
+        bundle_dir = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+        candidate = os.path.join(bundle_dir, relative_path)
+        if os.path.exists(candidate):
+            return candidate
+        return os.path.join(os.path.dirname(os.path.abspath(sys.executable)), relative_path)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path)
+
+
+def resolve_download_dir(preferred_base_dir: str | None = None) -> str:
+    """
+    Ưu tiên thư mục `downloads/` cạnh file .exe (hoặc gốc project).
+    Tự động fallback sang `~/Downloads/LANChat` nếu thư mục ưu tiên không có quyền ghi.
+    """
+    base_dir = preferred_base_dir or get_app_base_dir()
+    primary_dir = os.path.join(base_dir, "downloads")
+    try:
+        os.makedirs(primary_dir, exist_ok=True)
+        fd, probe_path = tempfile.mkstemp(prefix=".write_test_", dir=primary_dir)
+        os.close(fd)
+        os.remove(probe_path)
+        return primary_dir
+    except OSError:
+        fallback_dir = os.path.join(os.path.expanduser("~"), "Downloads", "LANChat")
+        os.makedirs(fallback_dir, exist_ok=True)
+        return fallback_dir
+
+
+# Đường dẫn icon ứng dụng
+APP_ICON_PATH: str = get_resource_path(os.path.join("assets", "app_icon.ico"))
+
 # Thư mục mặc định lưu các file nhận được
-DOWNLOAD_DIR: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "downloads")
+DOWNLOAD_DIR: str = resolve_download_dir()
 
 # Thư mục lưu lịch sử trò chuyện cục bộ theo tài khoản (ngoài workspace repo)
 HISTORY_DIR: str = os.path.join(os.path.expanduser("~"), ".lan_chat_history")
-
-# Tự động tạo thư mục downloads nếu chưa có
-os.makedirs(DOWNLOAD_DIR, exist_ok=True)

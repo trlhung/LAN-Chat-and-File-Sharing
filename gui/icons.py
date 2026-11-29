@@ -119,6 +119,12 @@ _ICON_PATHS: Dict[str, str] = {
         '<line x1="23" y1="9" x2="17" y2="15"/>'
         '<line x1="17" y1="9" x2="23" y2="15"/>'
     ),
+    "refresh": (
+        '<polyline points="23 4 23 10 17 10"/>'
+        '<polyline points="1 20 1 14 7 14"/>'
+        '<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10'
+        'M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>'
+    ),
 }
 
 _PIXMAP_CACHE: Dict[Tuple[str, str, int], QPixmap] = {}

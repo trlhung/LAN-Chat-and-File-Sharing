@@ -23,7 +23,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, _PROJECT_ROOT)
 
 from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QFont, QPainter
+from PyQt6.QtGui import QFont, QIcon, QPainter
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -104,11 +104,12 @@ class MainWindow(QMainWindow):
     sig_file_transfer_progress = pyqtSignal(str, str, str, str, int, int)
     sig_file_transfer_finished = pyqtSignal(str, str, str, str, bool, str, str)
 
-    def __init__(self, username: str, my_ip: str, my_tcp_port: int):
+    def __init__(self, username: str, my_ip: str, my_tcp_port: int, persist_history: bool = True):
         super().__init__()
         self.username = username
         self.my_ip = my_ip
         self.my_tcp_port = my_tcp_port
+        self.persist_history = bool(persist_history)
 
         # Trạng thái dữ liệu & theme
         self._theme_mode = "light"
@@ -158,6 +159,8 @@ class MainWindow(QMainWindow):
     # ==========================================================================
     def _init_ui(self) -> None:
         self.setWindowTitle(f"LAN Chat & File Sharing — {self.username}")
+        if os.path.isfile(config.APP_ICON_PATH):
+            self.setWindowIcon(QIcon(config.APP_ICON_PATH))
         self.resize(1060, 700)
         self.setMinimumSize(820, 560)
         self.setAcceptDrops(True)
@@ -1679,6 +1682,8 @@ class MainWindow(QMainWindow):
         return os.path.join(config.HISTORY_DIR, f"{safe_user}.json")
 
     def _load_chat_history(self) -> None:
+        if not self.persist_history:
+            return
         path = self._history_file_path()
         if not os.path.isfile(path):
             return
@@ -1711,6 +1716,8 @@ class MainWindow(QMainWindow):
             pass
 
     def _save_chat_history(self) -> None:
+        if not self.persist_history:
+            return
         try:
             os.makedirs(config.HISTORY_DIR, exist_ok=True)
             path = self._history_file_path()
