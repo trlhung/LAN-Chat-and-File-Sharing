@@ -2,6 +2,7 @@
 gui/widgets/file_transfer.py - Khay tiến độ truyền nhiều file song song (↑ Gửi / ↓ Nhận).
 """
 
+import html
 import os
 import subprocess
 import sys
@@ -90,16 +91,18 @@ class TransferRowWidget(QFrame):
         top_row.addWidget(self.lbl_dir_icon, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.lbl_title = QLabel()
+        self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)
         t_font = QFont(self.font())
         t_font.setWeight(QFont.Weight.DemiBold)
         t_font.setPixelSize(13)
         self.lbl_title.setFont(t_font)
         self.lbl_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.lbl_title.setFixedHeight(18)
-        self.lbl_title.setToolTip(self.filename)
+        self.lbl_title.setToolTip(f"<span>{html.escape(self.filename)}</span>")
         top_row.addWidget(self.lbl_title, 1)
 
         self.lbl_meta = QLabel()
+        self.lbl_meta.setTextFormat(Qt.TextFormat.PlainText)
         m_font = QFont(self.font())
         m_font.setPixelSize(11)
         self.lbl_meta.setFont(m_font)
@@ -187,7 +190,7 @@ class TransferRowWidget(QFrame):
             self.state = "error"
             detail = message[:42] + ("…" if len(message) > 42 else "") if message else "Thất bại"
             self.lbl_meta.setText(f"Lỗi: {detail}")
-            self.lbl_meta.setToolTip(message)
+            self.lbl_meta.setToolTip(f"<span>{html.escape(message)}</span>")
 
         has_file = bool(self.local_path and os.path.isfile(self.local_path))
         has_folder = bool(self.local_path and os.path.exists(self.local_path))

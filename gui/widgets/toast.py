@@ -83,12 +83,14 @@ class ToastWidget(QFrame):
         text_col.setSpacing(2)
 
         self.lbl_title = QLabel(self._title)
+        self.lbl_title.setTextFormat(Qt.TextFormat.PlainText)
         t_font = QFont(self.font())
         t_font.setBold(True)
         t_font.setPixelSize(13)
         self.lbl_title.setFont(t_font)
 
         self.lbl_msg = QLabel(self._message)
+        self.lbl_msg.setTextFormat(Qt.TextFormat.PlainText)
         m_font = QFont(self.font())
         m_font.setPixelSize(12)
         self.lbl_msg.setFont(m_font)

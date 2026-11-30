@@ -23,7 +23,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, _PROJECT_ROOT)
 
 from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal, pyqtSlot
-from PyQt6.QtGui import QFont, QPainter
+from PyQt6.QtGui import QFont, QIcon, QPainter
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -49,6 +49,7 @@ from gui.icons import get_icon, get_pixmap, status_dot_icon
 from gui.theme import ThemePalette, build_stylesheet, get_palette
 from gui.widgets.avatar import AvatarWidget
 from gui.widgets.chat_bubble import ChatMessageWidget, FileBubbleWidget
+from gui.widgets.command_popup import CommandListPopup
 from gui.widgets.composer import MessageComposer
 from gui.widgets.drop_overlay import DropOverlay
 from gui.widgets.file_transfer import FileTransferTray
@@ -103,11 +104,12 @@ class MainWindow(QMainWindow):
     sig_file_transfer_progress = pyqtSignal(str, str, str, str, int, int)
     sig_file_transfer_finished = pyqtSignal(str, str, str, str, bool, str, str)
 
-    def __init__(self, username: str, my_ip: str, my_tcp_port: int):
+    def __init__(self, username: str, my_ip: str, my_tcp_port: int, persist_history: bool = True):
         super().__init__()
         self.username = username
         self.my_ip = my_ip
         self.my_tcp_port = my_tcp_port
+        self.persist_history = bool(persist_history)
 
         # Trạng thái dữ liệu & theme
         self._theme_mode = "light"
@@ -157,6 +159,8 @@ class MainWindow(QMainWindow):
     # ==========================================================================
     def _init_ui(self) -> None:
         self.setWindowTitle(f"LAN Chat & File Sharing — {self.username}")
+        if os.path.isfile(config.APP_ICON_PATH):
+            self.setWindowIcon(QIcon(config.APP_ICON_PATH))
         self.resize(1060, 700)
         self.setMinimumSize(820, 560)
         self.setAcceptDrops(True)
@@ -217,6 +221,7 @@ class MainWindow(QMainWindow):
         name_row = QHBoxLayout()
         name_row.setSpacing(6)
         self.lbl_username = QLabel(self.username)
+        self.lbl_username.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_username.setObjectName("UserDisplayName")
 
         self.combo_status = _StatusComboBox()
@@ -308,6 +313,7 @@ class MainWindow(QMainWindow):
         self.peer_list_layout.setSpacing(4)
 
         self.lbl_empty_peers = QLabel("Chưa có thiết bị nào trên mạng LAN.\nĐang lắng nghe tín hiệu UDP...")
+        self.lbl_empty_peers.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_empty_peers.setObjectName("EmptyPeerHint")
         self.lbl_empty_peers.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.lbl_empty_peers.setWordWrap(True)
@@ -339,6 +345,7 @@ class MainWindow(QMainWindow):
             my_tcp_port=self.my_tcp_port,
             palette=self._palette,
         )
+        self.welcome_view.command_submitted.connect(self._on_welcome_command_submitted)
         self.chat_stack.addWidget(self.welcome_view)
 
         active_page = QWidget()
@@ -422,8 +429,11 @@ class MainWindow(QMainWindow):
         self.log_drawer.count_changed.connect(self._on_log_count_changed)
         ws_layout.addWidget(self.log_drawer)
 
-        # 7. Lớp phủ Kéo-thả file & Toast thông báo nổi gắn vào Workspace
+        # 7. Lớp phủ Kéo-thả file, Popup Slash Commands & Toast thông báo nổi
         self.drop_overlay = DropOverlay(palette=self._palette, parent=workspace)
+        self.command_popup = CommandListPopup(palette=self._palette, parent=self)
+        self.command_popup.command_chosen.connect(self._on_command_popup_chosen)
+        self._command_popup_from_welcome = False
         self.toast_manager = ToastManager(workspace, palette=self._palette, top_offset=16)
 
         workspace.installEventFilter(self)
@@ -451,6 +461,7 @@ class MainWindow(QMainWindow):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.lbl_chat_title = QLabel("Chưa chọn đối tác")
+        self.lbl_chat_title.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_chat_title.setObjectName("ChatTargetName")
 
         self.lbl_chat_status_pill = QLabel("Online")
@@ -461,6 +472,7 @@ class MainWindow(QMainWindow):
         title_row.addStretch(1)
 
         self.lbl_chat_subtitle = QLabel("TCP —")
+        self.lbl_chat_subtitle.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_chat_subtitle.setObjectName("ChatTargetSub")
 
         info_col.addLayout(title_row)
@@ -538,6 +550,7 @@ class MainWindow(QMainWindow):
 
         # Subcomponents
         self.welcome_view.apply_theme(p)
+        self.command_popup.apply_theme(p)
         self.transfer_tray.apply_theme(p)
         self.composer.apply_theme(p)
         self.log_drawer.apply_theme(p)
@@ -639,14 +652,14 @@ class MainWindow(QMainWindow):
             prompt = f"Bạn có muốn gửi tập tin '{os.path.basename(files[0])}' tới {self.current_partner.name}?"
         else:
             prompt = f"Bạn có muốn gửi {len(files)} tập tin tới {self.current_partner.name}?"
-        reply = QMessageBox.question(
-            self,
-            "Xác nhận gửi tập tin",
-            prompt,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Xác nhận gửi tập tin")
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setText(prompt)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        if box.exec() != QMessageBox.StandardButton.Yes:
             event.ignore()
             return
 
@@ -712,6 +725,190 @@ class MainWindow(QMainWindow):
     def _handle_composer_submit(self, _text: str) -> None:
         self.on_click_send_message()
 
+    def _on_welcome_command_submitted(self, cmd: str) -> None:
+        self._execute_slash_command(cmd, anchor=self.welcome_view.cmd_pill, from_welcome=True)
+
+    def _on_command_popup_chosen(self, template: str) -> None:
+        if template.endswith(" "):
+            if self._command_popup_from_welcome or self.current_partner is None:
+                self.welcome_view.set_command_text(template)
+            else:
+                self.composer.set_text(template)
+                cursor = self.composer.text_input.textCursor()
+                cursor.movePosition(cursor.MoveOperation.End)
+                self.composer.text_input.setTextCursor(cursor)
+                self.composer.focus_input()
+        else:
+            anchor = self.welcome_view.cmd_pill if self._command_popup_from_welcome else self.composer.pill
+            self._execute_slash_command(template, anchor=anchor, from_welcome=self._command_popup_from_welcome)
+
+    def _leave_current_chat(self) -> None:
+        """Đóng khung chat hiện tại và quay về WelcomeView."""
+        self._clear_chat_canvas()
+        self.current_partner = None
+        self._current_partner_online = False
+        for widget in self._peer_widgets.values():
+            widget.set_selected(False)
+        self.offline_banner.setVisible(False)
+        self.composer.clear()
+        self.composer.set_enabled_state(False)
+        self.btn_header_send_file.setEnabled(False)
+        self._sync_header_send_file_icon()
+        self.chat_stack.setCurrentIndex(0)
+        self.welcome_view.focus_command_input()
+
+    def _execute_slash_command(
+        self,
+        raw_cmd: str,
+        anchor: Optional[QWidget] = None,
+        from_welcome: bool = False,
+    ) -> None:
+        """Phân tích và thực thi Slash Command (/help, /list, /chat, /send, /status, /leave, /quit)."""
+        parts = raw_cmd.strip().split(maxsplit=1)
+        if not parts:
+            return
+        cmd = parts[0].lower()
+        arg = parts[1].strip() if len(parts) > 1 else ""
+
+        if cmd in ("/help", "/commands"):
+            self._command_popup_from_welcome = from_welcome or (self.current_partner is None)
+            target_anchor = anchor or (
+                self.welcome_view.cmd_pill if self._command_popup_from_welcome else self.composer.pill
+            )
+            self.command_popup.show_above(target_anchor)
+            self.append_system_log("Đã mở danh sách Slash Commands (/help).")
+            return
+
+        if cmd == "/list":
+            if not self.peers:
+                self.append_system_log("[/list] Hiện chưa có thiết bị nào trực tuyến.")
+                self.toast_manager.show_toast(
+                    "Danh sách trực tuyến (0)",
+                    "Chưa phát hiện thiết bị nào trên mạng LAN.",
+                    level="info",
+                )
+            else:
+                lines = [
+                    f"{p.name} ({p.ip}:{p.tcp_port}, {p.status})"
+                    for p in self.peers.values()
+                ]
+                summary = " · ".join(lines[:4]) + (" …" if len(lines) > 4 else "")
+                self.append_system_log(f"[/list] {len(lines)} peer: " + "; ".join(lines))
+                self.toast_manager.show_toast(
+                    f"Đang trực tuyến ({len(lines)})",
+                    summary,
+                    level="info",
+                    duration_ms=4500,
+                )
+            return
+
+        if cmd == "/chat":
+            if not arg:
+                self.toast_manager.show_toast(
+                    "Thiếu tên người dùng",
+                    "Cú pháp: /chat <tên_peer>",
+                    level="warning",
+                )
+                return
+            matched = None
+            if arg in self.peers:
+                matched = arg
+            else:
+                arg_low = arg.lower()
+                for pname in self.peers:
+                    if pname.lower() == arg_low:
+                        matched = pname
+                        break
+            if matched is None:
+                self.toast_manager.show_toast(
+                    "Không tìm thấy peer",
+                    f"Không thấy '{arg}' trong danh sách trực tuyến. Dùng /list để xem.",
+                    level="warning",
+                )
+                return
+            self.on_peer_selected(matched)
+            self.append_system_log(f"[/chat] Đã mở trò chuyện với {matched}.")
+            return
+
+        if cmd == "/send":
+            if not self.current_partner:
+                self.toast_manager.show_toast(
+                    "Chưa chọn đối tác",
+                    "Hãy chọn peer hoặc dùng /chat <tên> trước khi /send.",
+                    level="warning",
+                )
+                return
+            if not self._current_partner_online:
+                self.toast_manager.show_toast(
+                    "Không thể gửi file",
+                    f"{self.current_partner.name} hiện đang ngoại tuyến.",
+                    level="warning",
+                )
+                return
+            if not arg:
+                self.on_click_send_file()
+                return
+            fpath = arg.strip().strip('"').strip("'")
+            if not os.path.isfile(fpath):
+                self.toast_manager.show_toast(
+                    "Không tìm thấy tập tin",
+                    f"Đường dẫn không hợp lệ: {fpath}",
+                    level="warning",
+                )
+                return
+            self._send_file_to_current_partner(fpath)
+            return
+
+        if cmd == "/status":
+            target_status = arg.lower()
+            if target_status not in ("online", "away"):
+                self.toast_manager.show_toast(
+                    "Sai cú pháp /status",
+                    "Vui lòng dùng: /status online hoặc /status away",
+                    level="warning",
+                )
+                return
+            target_idx = 0 if target_status == "online" else 1
+            if self.combo_status.currentIndex() != target_idx:
+                self.combo_status.setCurrentIndex(target_idx)
+            self.toast_manager.show_toast(
+                "Đã cập nhật trạng thái",
+                f"Trạng thái hiện tại: {target_status.upper()}",
+                level="success",
+            )
+            return
+
+        if cmd == "/leave":
+            if self.current_partner is None:
+                self.toast_manager.show_toast(
+                    "Thông báo",
+                    "Bạn hiện đang ở màn hình chính.",
+                    level="info",
+                )
+                return
+            left_name = self.current_partner.name
+            self._leave_current_chat()
+            self.append_system_log(f"[/leave] Đã rời cuộc trò chuyện với {left_name}.")
+            self.toast_manager.show_toast(
+                "Đã rời cuộc trò chuyện",
+                f"Đã đóng khung chat với {left_name}.",
+                level="info",
+            )
+            return
+
+        if cmd in ("/quit", "/exit"):
+            self.append_system_log("[/quit] Đang đóng ứng dụng theo lệnh người dùng.")
+            self.close()
+            return
+
+        self.append_system_log(f"Lệnh không hợp lệ: {raw_cmd} (gõ /help để xem hướng dẫn).")
+        self.toast_manager.show_toast(
+            "Lệnh không hợp lệ",
+            f"Không hiểu '{cmd}'. Gõ /help để xem danh sách lệnh.",
+            level="warning",
+            duration_ms=4200,
+        )
+
     def _on_message_too_long(self, actual_len: int, max_len: int) -> None:
         self.toast_manager.show_toast(
             "Tin nhắn quá dài",
@@ -721,7 +918,13 @@ class MainWindow(QMainWindow):
         )
 
     def on_click_send_message(self) -> None:
-        """Gửi tin nhắn văn bản tới peer hiện đang được chọn (không khóa Main Thread)."""
+        """Gửi tin nhắn văn bản (hoặc thực thi Slash Command) tới peer đang chọn."""
+        text = self.composer.text().strip()
+        if text.startswith("/"):
+            self.composer.clear()
+            self._execute_slash_command(text, anchor=self.composer.pill, from_welcome=False)
+            return
+
         if not self.current_partner:
             QMessageBox.warning(self, "Thông báo", "Vui lòng chọn một người trong danh sách để nhắn tin.")
             return
@@ -734,7 +937,6 @@ class MainWindow(QMainWindow):
             )
             return
 
-        text = self.composer.text().strip()
         if not text:
             return
         if len(text) > config.MAX_MESSAGE_CHARS:
@@ -781,11 +983,12 @@ class MainWindow(QMainWindow):
             self._update_peer_preview(target_name, text, now_str)
             self.composer.focus_input()
         else:
-            QMessageBox.critical(
-                self,
-                "Lỗi kết nối",
-                f"Không thể gửi tin nhắn tới {target_name}. Peer có thể đã offline.",
-            )
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Critical)
+            box.setWindowTitle("Lỗi kết nối")
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setText(f"Không thể gửi tin nhắn tới {target_name}. Peer có thể đã offline.")
+            box.exec()
 
     def on_click_send_file(self) -> None:
         """Mở hộp thoại chọn file và gọi luồng FileSenderThread của Member A."""
@@ -1045,6 +1248,12 @@ class MainWindow(QMainWindow):
     @pyqtSlot(str, str)
     def display_incoming_message(self, sender: str, text: str) -> None:
         """Xử lý tin nhắn TCP nhận được từ TCPServer."""
+        if len(text) > config.MAX_MESSAGE_CHARS:
+            orig_len = len(text)
+            text = (
+                text[: config.MAX_MESSAGE_CHARS]
+                + f"\n… [Đã rút gọn: {orig_len:,} ký tự vượt giới hạn {config.MAX_MESSAGE_CHARS:,}]"
+            )
         now_str = time.strftime("%H:%M:%S")
         msg_data = {
             "kind": "text",
@@ -1353,6 +1562,8 @@ class MainWindow(QMainWindow):
 
     def _clear_chat_canvas(self) -> None:
         for _, widget in self._displayed_items:
+            if hasattr(widget, "cleanup_media"):
+                widget.cleanup_media()
             self.chat_layout.removeWidget(widget)
             widget.hide()
             widget.setParent(None)
@@ -1471,6 +1682,8 @@ class MainWindow(QMainWindow):
         return os.path.join(config.HISTORY_DIR, f"{safe_user}.json")
 
     def _load_chat_history(self) -> None:
+        if not self.persist_history:
+            return
         path = self._history_file_path()
         if not os.path.isfile(path):
             return
@@ -1503,6 +1716,8 @@ class MainWindow(QMainWindow):
             pass
 
     def _save_chat_history(self) -> None:
+        if not self.persist_history:
+            return
         try:
             os.makedirs(config.HISTORY_DIR, exist_ok=True)
             path = self._history_file_path()
@@ -1515,6 +1730,9 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event) -> None:
+        for _, widget in self._displayed_items:
+            if hasattr(widget, "cleanup_media"):
+                widget.cleanup_media()
         self._save_chat_history()
         super().closeEvent(event)
 

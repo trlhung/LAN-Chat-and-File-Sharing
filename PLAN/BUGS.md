@@ -143,11 +143,13 @@
 
 ---
 
-### ✅ BUG-10 · 🟠 Medium — `WelcomeView` chèn trực tiếp `username` vào HTML không escape
+### ✅ BUG-10 · 🟠 Medium — `WelcomeView` và các nhãn `AutoText` chèn trực tiếp `username`/tên peer vào HTML không escape
 
-- **File:** `gui/widgets/welcome_view.py` (dòng 136–141)
-- **Mô tả:** Dòng `f"Tài khoản: <b>{self._username}</b> ..."` hiển thị bằng `Qt.TextFormat.RichText` nhưng không gọi `html.escape(self._username)`. Nếu tên chứa thẻ HTML như `--name "<b>Test</b>"` hoặc `<font color=red>A</font>`, giao diện sẽ render HTML thay vì hiện chữ thuần.
-- **Cách sửa:** Dùng `html.escape(self._username)` (và `html.escape(self._my_ip)`).
+- **File:** `gui/widgets/welcome_view.py` (dòng 137–144), `gui/main_window.py`, `gui/widgets/peer_item.py`, `gui/widgets/chat_bubble.py`, `gui/widgets/toast.py`, `gui/widgets/drop_overlay.py`, `gui/widgets/file_transfer.py`
+- **Mô tả:** Dòng `f"Tài khoản: <b>{self._username}</b> ..."` hiển thị bằng `Qt.TextFormat.RichText` nhưng ban đầu không gọi `html.escape(self._username)`. Ngoài ra, khi test `TC-EDG-009` với `--name "<font color=red>Admin</font>"`, các `QLabel` / `ToolTip` / `QMessageBox` dùng `Qt.TextFormat.AutoText` mặc định trên toàn GUI (`MainWindow`, `PeerItemWidget`, `ChatBubbleWidget`, `FileBubbleWidget`, `ToastWidget`, `DropOverlay`, `TransferRowWidget`) cũng tự động render thẻ HTML thay vì hiện chữ thuần.
+- **Cách sửa:**
+  - Dùng `html.escape(self._username)` và `html.escape(self._my_ip)` trong `WelcomeView`.
+  - Ép `Qt.TextFormat.PlainText` cho toàn bộ `QLabel` và `QMessageBox` hiển thị tên user, tên peer, preview, tên file, toast, drop overlay; escape HTML bọc `<span>...</span>` cho các `ToolTip` chứa tên peer/tên file/thông báo lỗi. Đã kiểm chứng tự động qua `test_tc_edg_009_html_in_username_rendered_as_plain_text` trong `tests/auto/test_app_gui.py`.
 
 ---
 
@@ -171,11 +173,14 @@
 
 ---
 
-### ✅ BUG-13 · 🟠 Medium — Không giới hạn độ dài tin nhắn văn bản (có thể làm đơ máy nhận)
+### ✅ BUG-13 · 🟠 Medium — Không giới hạn độ dài tin nhắn văn bản (có thể làm đơ máy gửi/nhận)
 
-- **File:** `gui/widgets/composer.py` (dòng 204–209)
-- **Mô tả:** Người dùng có thể dán hàng trăm KB – vài MB văn bản vào ô nhập rồi bấm Enter. Phía nhận phải dựng `QTextDocument` tính toán wrap cho một bong bóng HTML khổng lồ, dễ gây treo giao diện.
-- **Cách sửa:** Giới hạn độ dài tối đa (ví dụ `MAX_MESSAGE_CHARS = 10000`) trước khi emit `message_submitted` và hiển thị thông báo nhắc gửi bằng file nếu quá dài.
+- **File:** `config.py` (dòng 53–55), `gui/widgets/composer.py`, `gui/main_window.py` (dòng 1051–1060)
+- **Mô tả:** Người dùng có thể dán hàng trăm KB – vài MB văn bản vào ô nhập (gây đơ `QPlainTextEdit` ngay khi dán/`set_text`) hoặc peer khác gửi gói `MSG` lớn qua socket làm `QTextDocument` tính wrap cho một bong bóng HTML khổng lồ, gây treo giao diện (`TC-EDG-054`).
+- **Cách sửa:**
+  - Hạ `MAX_MSG_BYTES = 64 * 1024` (64 KB) trong `config.py` để `TCPServer` từ chối sớm gói `MSG` quá lớn ngay tầng socket.
+  - Chặn ngay trong `AutoResizeTextEdit.insertFromMimeData()` và `MessageComposer.set_text()` trước khi đổ chuỗi `> MAX_MESSAGE_CHARS` (`10.000`) vào `QPlainTextEdit` và phát Toast `"Tin nhắn quá dài"`.
+  - Phòng thủ chiều nhận trong `MainWindow.display_incoming_message()`: cắt gọn tối đa `MAX_MESSAGE_CHARS` kèm ghi chú rút gọn trước khi dựng `ChatMessageWidget`. Đã kiểm chứng qua `test_tc_edg_054_huge_message_blocked_without_ui_freeze` trong `tests/auto/test_app_gui.py`.
 
 ---
 

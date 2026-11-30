@@ -1,0 +1,668 @@
+% !TEX program = pdflatex
+\documentclass[11pt,a4paper]{article}
+
+% ==============================================================================
+% 1. DUAL-ENGINE ENCODING & VIETNAMESE SUPPORT (pdfLaTeX & XeLaTeX/LuaLaTeX)
+% ==============================================================================
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+  \usepackage{lmodern}
+  \usepackage[vietnamese, shorthands=off]{babel}
+\else
+  \usepackage{fontspec}
+  \usepackage[vietnamese, shorthands=off]{babel}
+\fi
+
+% ==============================================================================
+% 2. COMPACT PAGE LAYOUT & PACKAGES (TARGET: 8-9 BODY PAGES)
+% ==============================================================================
+\usepackage[top=2.0cm, bottom=2.0cm, left=2.2cm, right=1.8cm]{geometry}
+\usepackage{setspace}
+\setstretch{1.12}
+\setlength{\parindent}{0.7cm}
+\setlength{\parskip}{3pt}
+\emergencystretch=3em
+\usepackage{indentfirst}
+\raggedbottom
+
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{float}
+\usepackage[section]{placeins}
+\usepackage{caption}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tikz}
+
+% ==============================================================================
+% 3. COLORS, CAPTIONS, TABLES, HEADINGS & LISTINGS STYLING
+% ==============================================================================
+\definecolor{NavyPrimary}{HTML}{1B365D}
+\definecolor{AccentBlue}{HTML}{2B6CB0}
+\definecolor{SoftTint}{HTML}{F0F4F8}
+\definecolor{TableHeader}{HTML}{DCE8F5}
+\definecolor{CodeBg}{HTML}{F7F8FA}
+\definecolor{CodeBorder}{HTML}{CBD5E1}
+\definecolor{CodeKeyword}{HTML}{0550AE}
+\definecolor{CodeComment}{HTML}{6E7781}
+\definecolor{CodeString}{HTML}{0A3069}
+\definecolor{BoxGray}{HTML}{64748B}
+
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  textfont=it,
+  skip=4pt
+}
+\captionsetup[table]{position=top}
+\captionsetup[figure]{position=bottom}
+
+% Dedicated float for Vietnamese captions around pure-ASCII Python listings
+\newfloat{codefloat}{htbp}{loc}
+\floatname{codefloat}{Đoạn mã}
+\captionsetup[codefloat]{position=bottom, font=small, labelfont=bf, textfont=it, skip=3pt}
+
+% Clean booktabs + rowcolor compatibility
+\setlength{\aboverulesep}{0pt}
+\setlength{\belowrulesep}{0pt}
+\setlength{\extrarowheight}{1.5pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+
+\titleformat{\section}{\large\bfseries\color{NavyPrimary}}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{10pt plus 2pt minus 1pt}{4pt plus 1pt}
+\titleformat{\subsection}{\normalsize\bfseries\color{NavyPrimary}}{\thesubsection.}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{7pt plus 2pt minus 1pt}{3pt plus 1pt}
+
+\lstdefinestyle{pythonstyle}{
+  language=Python,
+  backgroundcolor=\color{CodeBg},
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries\color{CodeKeyword},
+  commentstyle=\itshape\color{CodeComment},
+  stringstyle=\color{CodeString},
+  numberstyle=\tiny\color{BoxGray},
+  numbers=left,
+  numbersep=6pt,
+  frame=single,
+  rulecolor=\color{CodeBorder},
+  frameround=tttt,
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  tabsize=4,
+  xleftmargin=10pt,
+  xrightmargin=2pt,
+  aboveskip=2pt,
+  belowskip=2pt
+}
+\lstset{style=pythonstyle}
+
+% Header & Footer
+\setlength{\headheight}{16pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\textit{Đồ án Mạng máy tính --- P2P LAN Chat \& File Sharing}}
+\fancyhead[R]{\footnotesize\textit{Báo cáo kỹ thuật}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancypagestyle{plain}{%
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+\usepackage[unicode]{hyperref}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=NavyPrimary,
+  citecolor=NavyPrimary,
+  urlcolor=AccentBlue,
+  pdftitle={P2P LAN Chat and File Sharing - Project Report},
+  pdfauthor={Luong Ho Trong Hung, Tran Le Hung}
+}
+
+% ==============================================================================
+% 4. HELPER MACROS (BREAKABLE INLINE CODE & COMPACT TABLE CODE)
+% ==============================================================================
+\DeclareRobustCommand{\code}[1]{{\ttfamily\upshape\small\renewcommand{\_}{\textunderscore\allowbreak}#1}}
+\DeclareRobustCommand{\tcode}[1]{{\ttfamily\upshape\footnotesize\renewcommand{\_}{\textunderscore\allowbreak}#1}}
+\DeclareRobustCommand{\tblcode}[1]{{\ttfamily\upshape\scriptsize\renewcommand{\_}{\textunderscore\allowbreak}#1}}
+\DeclareRobustCommand{\pbar}{\textbar\allowbreak}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\newcommand{\placeholderbox}[2]{%
+  \begin{tikzpicture}
+    \node[
+      draw=BoxGray,
+      dashed,
+      line width=0.8pt,
+      fill=SoftTint,
+      rounded corners=4pt,
+      minimum width=0.94\textwidth,
+      minimum height=2.3cm,
+      align=center,
+      text width=0.86\textwidth,
+      inner sep=8pt
+    ] {\textcolor{NavyPrimary}{\textbf{#1}}\\[4pt]\footnotesize\textit{#2}};
+  \end{tikzpicture}%
+}
+
+\newcommand{\includeimageorplaceholder}[4]{%
+  \IfFileExists{#1}{%
+    \includegraphics[width=#2\textwidth]{#1}%
+  }{%
+    \IfFileExists{assets/#1}{%
+      \includegraphics[width=#2\textwidth]{assets/#1}%
+    }{%
+      \IfFileExists{../assets/#1}{%
+        \includegraphics[width=#2\textwidth]{../assets/#1}%
+      }{%
+  \IfFileExists{../../docs/wireshark/#1}{%
+          \includegraphics[width=#2\textwidth]{../../docs/wireshark/#1}%
+        }{%
+          \placeholderbox{#3}{#4}%
+        }%
+      }%
+    }%
+  }%
+}
+
+\addto\captionsvietnamese{%
+  \renewcommand{\refname}{Nguồn Tham chiếu Tài liệu Dự án}%
+}
+
+\begin{document}
+
+% ==============================================================================
+% TRANG BIA (COVER PAGE - SYMMETRIC MARGINS)
+% ==============================================================================
+\newgeometry{top=2.1cm, bottom=2.1cm, left=2.4cm, right=2.4cm}
+\begin{titlepage}
+  \begin{tikzpicture}[remember picture, overlay]
+    \draw[NavyPrimary, line width=1.6pt]
+      ([xshift=1.4cm, yshift=-1.4cm]current page.north west)
+      rectangle
+      ([xshift=-1.4cm, yshift=1.4cm]current page.south east);
+    \draw[AccentBlue, line width=0.6pt]
+      ([xshift=1.6cm, yshift=-1.6cm]current page.north west)
+      rectangle
+      ([xshift=-1.6cm, yshift=1.6cm]current page.south east);
+  \end{tikzpicture}
+
+  \centering
+  \vspace*{0.2cm}
+
+  {\large\bfseries TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN, ĐHQG - TP.HCM}\\[4pt]
+  {\large\bfseries KHOA CÔNG NGHỆ THÔNG TIN}\\[0.75cm]
+
+  \IfFileExists{assets/logo.png}{%
+    \includegraphics[height=3.0cm]{assets/logo.png}%
+  }{%
+    \IfFileExists{../assets/logo.png}{%
+      \includegraphics[height=3.0cm]{../assets/logo.png}%
+    }{%
+      \begin{tikzpicture}
+        \node[draw=BoxGray, dashed, rounded corners=4pt, fill=SoftTint,
+              minimum width=4.2cm, minimum height=2.8cm, align=center]
+          {\small\textit{[Khung đặt Logo Trường / Khoa]}};
+      \end{tikzpicture}%
+    }%
+  }
+
+  \vspace{0.85cm}
+  {\Large\bfseries\color{NavyPrimary} BÁO CÁO ĐỒ ÁN MÔN HỌC MẠNG MÁY TÍNH}\\[0.45cm]
+  \rule{0.78\textwidth}{1.2pt}\\[0.45cm]
+  {\LARGE\bfseries\color{NavyPrimary}\linespread{1.35}\selectfont
+    ỨNG DỤNG TRÒ CHUYỆN VÀ CHIA SẺ TẬP TIN NGANG HÀNG QUA MẠNG LAN\\[10pt]
+    {\Large\color{AccentBlue}(P2P LAN CHAT \& FILE SHARING)}\par
+  }\\[0.35cm]
+  \rule{0.78\textwidth}{1.2pt}
+
+  \vfill
+
+  \raggedright
+  {\small
+  \renewcommand{\arraystretch}{1.28}
+  \begin{tabular}{@{}ll@{}}
+    \textbf{Học phần:} & Mạng máy tính (CSC10008) \\
+    \textbf{Lớp:} & 25CTT5 \\
+    \textbf{Giảng viên hướng dẫn:} & Lê Hà Minh \\
+  \end{tabular}
+  }
+
+  \vspace{0.45cm}
+  {\small\bfseries Nhóm sinh viên thực hiện:}\\[6pt]
+  {\small
+  \setlength{\tabcolsep}{5pt}\renewcommand{\arraystretch}{1.22}
+  \begin{tabularx}{\textwidth}{c P{4.1cm} P{2.1cm} Y}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Phân công thực hiện} \\
+    \midrule
+    1 & Lương Hồ Trọng Hùng & 25120329 & Phát triển tầng mạng gửi (\tcode{UDPBroadcaster}, \tcode{TCPSender}, \tcode{FileSenderThread}); kiểm thử LAN 2 máy thật và bắt, phân tích gói tin Wireshark \\
+    \midrule
+    2 & Trần Lê Hưng & 25120332 & Lập kế hoạch, tầng mạng nhận \& giao thức (\tcode{UDPListener}, \tcode{TCPServer}, \tcode{protocol}, \tcode{UnreadStore}); tích hợp \tcode{app.py}, giao diện PyQt6, đóng gói \tcode{.exe} và kiểm thử/gỡ lỗi \\
+    \bottomrule
+  \end{tabularx}
+  }
+
+  \vspace{0.3cm}
+\end{titlepage}
+\restoregeometry
+
+% ==============================================================================
+% FRONT MATTER: MUC LUC & TOM TAT
+% ==============================================================================
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\section*{Tóm tắt}
+\addcontentsline{toc}{section}{Tóm tắt}
+
+Đồ án xây dựng ứng dụng trò chuyện và chia sẻ tập tin ngang hàng (Peer-to-Peer --- P2P) qua mạng LAN/Wi-Fi bằng Python Native Socket API (\code{socket}, \code{threading}) và giao diện PyQt6 (\code{PyQt6\textgreater{}=6.5.0}). Hệ thống loại bỏ hoàn toàn máy chủ trung tâm bằng cách phối hợp hai giao thức tầng giao vận: UDP (\code{UDP broadcast} cổng \code{9999}, chu kỳ \code{3.0s}, timeout \code{10.0s}) để phát hiện thiết bị và trạng thái \code{online}/\code{away}; TCP (cổng mặc định \code{5000}) kết hợp \code{message framing} (\code{MSG}, \code{FILE\_START}, \code{FILE\_CHUNK}, \code{FILE\_END}, \code{BYE}) để nhắn tin \code{full-duplex} và truyền tệp song song. Kiến trúc đa luồng dùng \code{threading.Lock} và \code{pyqtSignal} bảo đảm tin nhắn đến không làm gián đoạn thao tác gõ phím, được kiểm chứng qua \code{64/64} test cases tự động (\code{tests/auto/}, \code{100\%} Pass) cùng kiểm thử thủ công.
+
+% ==============================================================================
+% SECTION 1
+% ==============================================================================
+\section{Giới thiệu và Cơ sở Giao thức}
+\label{sec:intro}
+
+\subsection{Bối cảnh, Phạm vi và Cấu hình Hệ thống}
+
+Trong môi trường mạng nội bộ không phụ thuộc Internet hoặc máy chủ trung tâm, mô hình P2P cho phép mọi nút mạng chạy cùng một chương trình thống nhất để tự động khám phá lẫn nhau, trao đổi tin nhắn nhiều chiều và chia sẻ tập tin trực tiếp. Phạm vi đồ án bao phủ đầy đủ các tính năng cốt lõi: phát hiện peer tự động kèm thông báo trực tuyến/ngoại tuyến khi thiết bị tham gia hoặc rời mạng, đồng bộ trạng thái \code{online} / \code{away}, loại bỏ peer mất kết nối sau \code{10.0s}, nhắn tin đồng thời với nhiều peer mà không làm mất nội dung đang soạn thảo, thông báo tin chưa đọc, truyền tệp kèm tiến độ phần trăm song song với luồng chat, và xử lý các lỗi mạng thường gặp.
+
+Toàn bộ tham số cấu hình mặc định và ngưỡng bảo vệ giao thức được tập trung tại \code{config.py} và \code{network/tcp\_receiver.py}, tổng hợp trong Bảng~\ref{tab:config}.
+
+\begin{table}[H]
+  \centering
+  \caption{Bảng tham chiếu nhanh các tham số cấu hình và giới hạn an toàn của hệ thống.}
+  \label{tab:config}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.18}
+  \begin{tabularx}{\textwidth}{Y P{2.8cm} Y P{2.8cm}}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Tham số} & \textbf{Giá trị} & \textbf{Tham số} & \textbf{Giá trị} \\
+    \midrule
+    \tblcode{DEFAULT\_UDP\_PORT} & \tblcode{9999} & \tblcode{DEFAULT\_TCP\_PORT} & \tblcode{5000} \\
+    \midrule
+    Dải quét cổng TCP & \tblcode{5000--5020} & \tblcode{BROADCAST\_IP} & \tblcode{"255.255.255.255"} \\
+    \midrule
+    \tblcode{BROADCAST\_INTERVAL} & \tblcode{3.0 s} & \tblcode{PEER\_TIMEOUT} & \tblcode{10.0 s} \\
+    \midrule
+    \tblcode{REAPER\_INTERVAL} & \tblcode{1.0 s} & \tblcode{TCP\_SOCK\_TIMEOUT} & \tblcode{2.0 s} \\
+    \midrule
+    \tblcode{TCP\_SEND\_TIMEOUT} & \tblcode{5.0 s} & \tblcode{CHUNK\_SIZE} & \tblcode{64 KB} \\
+    \midrule
+    \tblcode{MAX\_HEADER\_BYTES} & \tblcode{4,096 B} & \tblcode{MAX\_MSG\_BYTES} & \tblcode{64 KB} \\
+    \midrule
+    \tblcode{MAX\_CHUNK\_BYTES} & \tblcode{1 MB} & \tblcode{MAX\_MESSAGE\_CHARS} & \tblcode{10,000} ký tự \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\subsection{Cơ sở Lựa chọn Giao thức UDP và TCP}
+
+Tác vụ phát hiện thiết bị đòi hỏi nút mạng quảng bá danh tính tới toàn bộ mạng con khi chưa biết địa chỉ IP của đối tác. Giao thức UDP hỗ trợ \code{UDP broadcast} phi kết nối (\code{connectionless}) giúp tiết kiệm tài nguyên bắt tay, đồng thời việc mất ngẫu nhiên một \code{datagram} được chấp nhận vì gói \code{HELLO} lặp lại mỗi \code{3.0s}. Ngược lại, tin nhắn văn bản và tập tin nhị phân yêu cầu độ tin cậy tuyệt đối và đúng thứ tự nên bắt buộc sử dụng TCP (\code{connection-oriented}). Vì TCP truyền dữ liệu theo dòng byte liên tục (\code{byte stream}) không có ranh giới tự nhiên, hệ thống tự thiết kế cơ chế \code{message framing} ở tầng ứng dụng. Bảng~\ref{tab:udp_tcp} đối chiếu vai trò của hai giao thức.
+
+\begin{table}[H]
+  \centering
+  \caption{So sánh vai trò và đặc tính của giao thức UDP và TCP trong hệ thống.}
+  \label{tab:udp_tcp}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.22}
+  \begin{tabularx}{\textwidth}{P{2.5cm} Y Y}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Tiêu chí} & \textbf{Giao thức UDP} & \textbf{Giao thức TCP} \\
+    \midrule
+    Vai trò & Phát hiện peer (\tcode{peer discovery}) và trạng thái (\tcode{online}/\tcode{away}) & Truyền tin nhắn (\tcode{MSG}), ngắt phiên (\tcode{BYE}) và tệp (\tcode{FILE\_*}) \\
+    \midrule
+    Mô hình & Phi kết nối (\tcode{connectionless}), từng \tcode{datagram} độc lập & Hướng kết nối (\tcode{connection-oriented}), dòng byte liên tục \\
+    \midrule
+    Độ tin cậy & Chấp nhận mất gói cục bộ (lặp lại mỗi \tcode{3.0s}) & Không mất dữ liệu, đúng thứ tự, không trùng lặp \\
+    \midrule
+    Phân tách tin & Mỗi \tcode{datagram} là trọn vẹn một bản tin \tcode{HELLO} & Áp dụng \tcode{message framing} (\tcode{header\textbackslash{}n} + độ dài byte chính xác) \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+% ==============================================================================
+% SECTION 2
+% ==============================================================================
+\section{Kiến trúc Hệ thống}
+\label{sec:arch}
+
+\subsection{Kiến trúc Phân lớp và Tổ chức Mã nguồn}
+
+Ứng dụng được tổ chức theo bốn lớp tách biệt lỏng: Giao diện (\code{gui/}), Điều phối (\code{app.py}), Dữ liệu lõi (\code{core/}) và Mạng (\code{network/}). Các module trong \code{network/} chỉ dùng \code{socket} thuần Python và giao tiếp ra ngoài qua \code{callback}, hoàn toàn độc lập với PyQt6; chiều ngược lại, \code{gui/} nhận sự kiện cập nhật từ luồng nền thông qua \code{pyqtSignal}. Đáng chú ý, thay vì tách tệp \code{file\_receiver.py} riêng, nhóm tích hợp luồng tiếp nhận \code{FILE\_START} / \code{FILE\_CHUNK} / \code{FILE\_END} trực tiếp vào \code{TCPServer} (\code{network/tcp\_receiver.py}) vì cả chat và truyền tệp đều dùng chung cổng TCP lắng nghe duy nhất được quảng bá qua UDP, sau đó phân nhánh xử lý trên từng luồng \code{handle\_client()} dựa vào loại header. Kiến trúc tổng thể và vai trò các nhóm module được trình bày ở Hình~\ref{fig:architecture} và Bảng~\ref{tab:modules}.
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{fig1_architecture.png}{0.88}{Sơ đồ Kiến trúc Phân lớp}{Cần tệp \tcode{fig1\_architecture.png} trong thư mục \tcode{assets/}.}
+  \caption{Kiến trúc phân lớp tổng thể và cơ chế giao tiếp P2P qua UDP và TCP.}
+  \label{fig:architecture}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Phân bổ vai trò các thành phần chính trong mã nguồn.}
+  \label{tab:modules}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.24}
+  \begin{tabularx}{\textwidth}{P{2.4cm} P{4.5cm} Y}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Thành phần} & \textbf{Tệp / Thư mục} & \textbf{Trách nhiệm chính} \\
+    \midrule
+    Cấu hình \& Lõi & \tblcode{config.py}, \tblcode{core/\allowbreak{}models.py}, \tblcode{core/\allowbreak{}unread\_store.py} & Hằng số mạng/giới hạn, \tblcode{PeerInfo}, bộ đếm \tblcode{UnreadStore} an toàn đa luồng \\
+    \midrule
+    Giao thức \& UDP & \tblcode{network/\allowbreak{}protocol.py}, \tblcode{udp\_sender.py}, \tblcode{udp\_receiver.py} & Đóng/mở gói tin, phát \tblcode{HELLO} \tblcode{3.0s}, lắng nghe \tblcode{9999} và \tblcode{ReaperThread} \tblcode{10.0s} \\
+    \midrule
+    Truyền tải TCP & \tblcode{network/\allowbreak{}tcp\_sender.py}, \tblcode{tcp\_receiver.py}, \tblcode{file\_sender.py} & Cache socket outbound, \tblcode{TCPServer} đa luồng xử lý framing/lưu tệp, gửi tệp \tblcode{64 KB}/khối \\
+    \midrule
+    Điều phối & \tblcode{app.py} & Parse CLI, vòng đời khởi chạy/tắt sạch, kết nối \tblcode{network/} -- \tblcode{core/} -- \tblcode{gui/} \\
+    \midrule
+    Giao diện & \tblcode{gui/\allowbreak{}startup\_dialog.py}, \tblcode{main\_window.py}, \tblcode{widgets/*} & Hộp thoại chọn cổng, chat 2 cột, \tblcode{Slash Commands}, media nội tuyến, Light/Dark Mode \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\subsection{Giao diện PyQt6, Slash Commands và Đóng gói Windows}
+
+Nhóm lựa chọn giao diện đồ họa PyQt6 kết hợp đầy đủ bộ \code{Slash Commands} nhằm tối ưu trải nghiệm sử dụng mà vẫn giữ tính tương thích lệnh. Khi chạy \code{python app.py} không kèm đủ \code{--name} và \code{--port}, \code{StartupDialog} hiển thị danh sách tài khoản gần nhất từ \code{\textasciitilde/.lan\_chat\_history/}, quét cổng bận trong dải \code{5000--5020} bằng \code{is\_tcp\_port\_available()} (dùng \code{SO\_EXCLUSIVEADDRUSE} trên Windows để phát hiện chính xác trùng cổng), gợi ý cổng trống đầu tiên và hỗ trợ bật chế độ phiên sạch (\code{--no-history}, không đọc/ghi lịch sử JSON).
+
+Trên cửa sổ chính \code{MainWindow}, cột trái hiển thị thông tin cục bộ, bộ chọn trạng thái \code{online} / \code{away}, ô lọc và danh sách \code{PeerItemWidget} kèm badge chưa đọc; cột phải chứa \code{WelcomeView}, \code{FileTransferTray}, vùng chat hỗ trợ xem trước ảnh và phát video \code{.mp4} (\code{gui/widgets/video\_player.py}), kéo-thả tệp có hộp thoại xác nhận (\code{DropOverlay}), \code{ToastManager}, \code{SystemLogDrawer} và khung nhập \code{MessageComposer} (\code{Enter} gửi, \code{Shift+Enter} xuống dòng, \code{EmojiPickerPopup}). Cả màn hình chào mừng và khung nhập đều tích hợp \code{CommandListPopup} thực thi \code{7} lệnh chuẩn qua \code{\_execute\_slash\_command()}: \code{/list}, \code{/chat \textless{}tên\textgreater{}}, \code{/send [đường\_dẫn]}, \code{/leave}, \code{/status \textless{}online\textbar{}away\textgreater{}}, \code{/help} và \code{/quit}; đồng thời kiểm tra hợp lệ mọi thao tác như cảnh báo đối tác ngoại tuyến, kiểm tra tệp không tồn tại (\code{os.path.isfile()}) và nhắc cú pháp \code{/help} khi nhập sai lệnh để ứng dụng không bị crash. Để triển khai thuận tiện trên Windows, \code{build\_exe.ps1} và \code{LANChat.spec} đóng gói ứng dụng bằng PyInstaller (\code{--onedir --windowed}) kèm \code{app\_icon.ico}, thiết lập \code{AppUserModelID} riêng và tự động chọn thư mục lưu tệp \code{downloads/} (fallback sang \code{\textasciitilde\textbackslash{}Downloads\textbackslash{}LANChat} nếu thiếu quyền ghi), với hướng dẫn cài đặt và chạy chi tiết tại \code{README.md}~\cite{doc_repo}.
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{gui_screenshot.png}{0.90}{Ảnh chụp giao diện ứng dụng}{Cần tệp \tcode{gui\_screenshot.png} trong thư mục \tcode{assets/}.}
+  \caption{Giao diện PyQt6 gồm hộp thoại khởi chạy \code{StartupDialog} và cửa sổ chính \code{MainWindow}.}
+  \label{fig:gui}
+\end{figure}
+
+% ==============================================================================
+% SECTION 3
+% ==============================================================================
+\section{Mô hình Đa luồng và Đồng bộ hóa}
+\label{sec:threads}
+
+\subsection{Phân bổ Các Luồng Thực thi}
+
+Vì giao diện PyQt6 chạy trên một \code{event loop} duy nhất tại Qt Main Thread, mọi tác vụ I/O mạng chặn (\code{recvfrom()}, \code{accept()}, \code{connect()}, \code{recv()}, \code{sendall()}) được tách sang các \code{daemon thread} độc lập theo Bảng~\ref{tab:threads} và Hình~\ref{fig:threads}. Việc chạy \code{\_send\_worker()} cho mỗi lần gửi tin nhắn và \code{FileSenderThread} trên kết nối TCP riêng cho mỗi tệp bảo đảm quá trình truyền tệp lớn không bao giờ chặn luồng chat hay làm đơ giao diện.
+
+\begin{table}[H]
+  \centering
+  \caption{Mô hình phân bổ các luồng thực thi trong hệ thống.}
+  \label{tab:threads}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.24}
+  \begin{tabularx}{\textwidth}{P{2.3cm} P{3.3cm} P{3.1cm} Y}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Tên luồng} & \textbf{Lớp / Hàm} & \textbf{Tác nhân chờ} & \textbf{Trách nhiệm chính} \\
+    \midrule
+    \textbf{Qt Main Thread} & \tblcode{app.py}, \tblcode{MainWindow} & \tblcode{Qt Event Loop}, \tblcode{pyqtSignal} & Xử lý phím/chuột, hiển thị chat, thực thi lệnh và điều phối callback \\
+    \midrule
+    \textbf{UDP Broadcaster} & \tblcode{UDPBroadcaster} & \tblcode{Event.wait(3.0)} & Gửi \tblcode{HELLO} định kỳ \tblcode{3.0s} hoặc tức thời khi đổi trạng thái \\
+    \midrule
+    \textbf{UDP Listener} & \tblcode{UDPListener} & \tblcode{recvfrom(4096)} (1s) & Lắng nghe cổng \tblcode{9999}, bóc tách \tblcode{HELLO}, lọc gói bản thân, cập nhật \tblcode{peers} \\
+    \midrule
+    \textbf{Peer Reaper} & \tblcode{ReaperThread} & \tblcode{Event.wait(1.0)} & Quét mỗi \tblcode{1.0s}, xóa peer quá hạn \tblcode{10.0s} và báo \tblcode{on\_peer\_offline} \\
+    \midrule
+    \textbf{TCP Acceptor} & \tblcode{TCPServer.run()} & \tblcode{accept()} (1s) & Chấp nhận kết nối TCP đến và sinh một luồng worker cho mỗi socket \\
+    \midrule
+    \textbf{TCP Peer Worker} & \tblcode{TCPServer.\allowbreak{}handle\_client()} & \tblcode{client\_sock.\allowbreak{}recv()} & Giải mã \tblcode{MSG}/\allowbreak{}\tblcode{BYE}/\allowbreak{}\tblcode{FILE\_*}, ghi tệp và dọn partial file khi lỗi \\
+    \midrule
+    \textbf{File Sender} & \tblcode{FileSenderThread} & Đọc tệp \& \tblcode{sendall()} & Mở kết nối TCP riêng, gửi từng khối \tblcode{64 KB} và báo tiến độ \% \\
+    \midrule
+    \textbf{Chat Send Worker} & \tblcode{\_send\_worker()} & \tblcode{connect()} \& \tblcode{sendall()} & Gửi \tblcode{MSG} bất đồng bộ, tránh treo UI khi gặp \tblcode{half-open TCP} \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{fig3_threads.png}{0.88}{Sơ đồ Mô hình Đa luồng}{Cần tệp \tcode{fig3\_threads.png} trong thư mục \tcode{assets/}.}
+  \caption{Mô hình đa luồng, các khóa đồng bộ \code{threading.Lock} và cầu nối \code{pyqtSignal} về Qt Main Thread.}
+  \label{fig:threads}
+\end{figure}
+
+\subsection{Đồng bộ hóa, Bảo toàn Gõ phím và Vòng đời Dịch vụ}
+
+Mọi vùng dữ liệu dùng chung đều được khóa bằng \code{threading.Lock}: \code{UDPListener.lock} bảo vệ \code{peers} và \code{\_endpoint\_to\_key} (bên trong \code{reaper\_check()} dùng \code{list(self.peers.items())} để snapshot trước khi gọi callback ngoài khóa nhằm tránh \code{deadlock}); \code{\_sock\_lock} bảo vệ \code{UDPBroadcaster.\_sock}; \code{TCPSender.\_lock} bảo vệ cache socket \code{ip:port}; \code{TCPServer.\_lock} bảo vệ \code{\_client\_sockets}; \code{UnreadStore.\_lock} bảo vệ bộ đếm tin chưa đọc; và \code{state\_lock} trong \code{app.py} đồng bộ hóa \code{peer\_endpoints}. Các luồng nền cập nhật UI thông qua \code{pyqtSignal} (\code{QueuedConnection} của Qt), giúp \code{MessageComposer} tách biệt hoàn toàn khỏi luồng đến: khi có tin nhắn từ đối tác hiện tại hoặc từ peer khác (bật \code{ToastWidget} với \code{Qt.FocusPolicy.NoFocus}), nội dung đang gõ dở và vị trí con trỏ được giữ nguyên 100\%.
+
+Về vòng đời khởi tạo, \code{app.py} chạy \code{tcp\_server.start()} và \code{udp\_listener.start()} rồi chờ \code{wait\_ready(2.0)} xác nhận bind thành công trước khi cho phép \code{udp\_broadcaster.start()} và \code{window.show()}; nếu trùng cổng, \code{shutdown()} được gọi ngay để giải phóng cổng trước khi báo lỗi (\code{exit(1)} ở CLI hoặc vòng lặp chọn lại cổng trên \code{StartupDialog}). Khi thoát (\code{/quit} hoặc \code{aboutToQuit}), \code{shutdown()} chạy đúng một lần theo thứ tự: gửi \code{BYE} qua \code{tcp\_sender.close\_all()}, dừng \code{udp\_broadcaster}, dừng \code{udp\_listener} (đánh thức \code{ReaperThread} qua \code{Event.set()}), và đóng \code{tcp\_server} cùng toàn bộ socket khách trong giới hạn \code{THREAD\_TIMEOUT = 2.0s}.
+
+% ==============================================================================
+% SECTION 4
+% ==============================================================================
+\section{Thiết kế Giao thức Tầng Ứng dụng và Message Framing}
+\label{sec:protocol}
+
+\subsection{Giao thức UDP Discovery và Trạng thái}
+
+Mỗi nút mạng phát bản tin UTF-8 \code{HELLO\textbar{}\textless{}name\textgreater{}\textbar{}\textless{}tcp\_port\textgreater{}\textbar{}\textless{}status\textgreater{}} mỗi \code{3.0s} trên cổng UDP \code{9999}. Trước khi đóng gói, \code{sanitize\_name()} (\code{network/protocol.py}) đổi ký tự \code{\textbar{}} thành \code{\_} và xóa \code{\textbackslash{}r}, \code{\textbackslash{}n}; phía nhận \code{parse\_hello\_packet()} kiểm tra đúng 4 trường, tên khác rỗng, trạng thái thuộc \code{\{"online", "away"\}} và \code{1 \textless{}= tcp\_port \textless{}= 65535}. Để tránh gói tin tới \code{255.255.255.255} đi nhầm card mạng ảo (VMware/Docker/VPN) trên Windows, \code{UDPBroadcaster} gửi song song tới địa chỉ broadcast subnet \code{/24} thực tế qua \code{\_detect\_subnet\_broadcast()}. Phía \code{UDPListener.\_is\_self\_packet()} lọc bỏ gói của bản thân dựa trên tên, cổng TCP và IP cục bộ, đồng thời dùng \code{\_endpoint\_to\_key} phân biệt các peer trùng tên dưới dạng \code{"Name (ip:port)"}.
+
+\subsection{Cơ chế TCP Message Framing và Truyền Tập tin Song song}
+
+Do TCP là dòng byte liên tục dễ xảy ra \code{coalescing} (\code{sticky packet} --- gộp nhiều khung trong một lần \code{recv()}) và \code{fragmentation} (\code{partial read} --- cắt rời một khung qua nhiều lần \code{recv()}), hệ thống thiết kế giao thức framing gồm một dòng header kết thúc bằng \code{\textbackslash{}n} kèm độ dài byte payload chính xác, theo sau là đúng số byte thô đó (Bảng~\ref{tab:protocol}). Trong \code{network/tcp\_receiver.py}, \code{TCPServer.recv\_line()} đọc từng byte một (\code{sock.recv(1)}, giới hạn \code{MAX\_HEADER\_BYTES = 4096}) để tuyệt đối không đọc lẹm sang payload phía sau và phân biệt EOF sạch (\code{None}) với dòng trống (\code{""}); sau đó \code{recv\_exact()} lặp \code{sock.recv(n\_bytes - len(buf))} đến khi đủ byte (Đoạn mã~\ref{lst:recv_line} và Đoạn mã~\ref{lst:recv_exact}).
+
+\begin{table}[H]
+  \centering
+  \caption{Đặc tả định dạng các bản tin giao thức tầng ứng dụng.}
+  \label{tab:protocol}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.24}
+  \begin{tabularx}{\textwidth}{P{1.9cm} P{1.5cm} P{5.8cm} Y}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Bản tin} & \textbf{Tầng} & \textbf{Định dạng chi tiết} & \textbf{Hành vi xử lý} \\
+    \midrule
+    \tblcode{HELLO} & UDP (\tblcode{9999}) & \tblcode{HELLO\pbar{}\textless{}name\textgreater{}\pbar{}\textless{}tcp\_port\textgreater{}\pbar{}\textless{}status\textgreater{}} & Quảng bá hiện diện mỗi \tblcode{3.0s} hoặc khi đổi trạng thái \\
+    \midrule
+    \tblcode{MSG} & TCP & \tblcode{MSG\pbar{}\textless{}sender\textgreater{}\pbar{}\textless{}byte\_len\textgreater{}\textbackslash{}n\allowbreak{}\textless{}utf8\textgreater{}} & Khung tin nhắn văn bản (giới hạn \tblcode{MAX\_MSG\_BYTES = 64 KB}) \\
+    \midrule
+    \tblcode{BYE} & TCP & \tblcode{BYE\pbar{}\textless{}sender\_name\textgreater{}\textbackslash{}n} & Thông báo peer chủ động đóng phiên chat khi thoát \\
+    \midrule
+    \tblcode{FILE\_START} & TCP & \tblcode{FILE\_START\pbar{}\textless{}sender\textgreater{}\pbar{}\textless{}file\textgreater{}\pbar{}\textless{}size\textgreater{}\textbackslash{}n} & Khởi tạo nhận tệp mới, cấp phát tên duy nhất trong \tblcode{downloads/} \\
+    \midrule
+    \tblcode{FILE\_CHUNK} & TCP & \tblcode{FILE\_CHUNK\pbar{}\textless{}chunk\_len\textgreater{}\textbackslash{}n\allowbreak{}\textless{}raw\_bytes\textgreater{}} & Khối nhị phân \tblcode{64 KB} (giới hạn \tblcode{MAX\_CHUNK\_BYTES = 1 MB}) \\
+    \midrule
+    \tblcode{FILE\_END} & TCP & \tblcode{FILE\_END\pbar{}\textless{}filename\textgreater{}\textbackslash{}n} & Kiểm tra khớp tổng byte và tên tệp trước khi hoàn tất \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+\begin{codefloat}[H]
+\begin{lstlisting}
+@staticmethod
+def recv_line(sock: socket.socket) -> Optional[str]:
+    buf = bytearray()
+    while True:
+        byte = sock.recv(1)
+        if not byte:
+            if not buf:
+                return None
+            raise ConnectionError("Connection was closed while reading header")
+        if byte == b"\n":
+            break
+        buf.extend(byte)
+        if len(buf) > MAX_HEADER_BYTES:
+            raise ValueError("Header is oversized")
+    return buf.decode(config.ENCODING, errors="replace")
+\end{lstlisting}
+\caption{\code{TCPServer.recv\_line()} (\code{network/tcp\_receiver.py}) đọc header từng byte tránh đọc lẹm payload.}
+\label{lst:recv_line}
+\end{codefloat}
+
+\begin{codefloat}[H]
+\begin{lstlisting}
+@staticmethod
+def recv_exact(sock: socket.socket, n_bytes: int) -> bytes:
+    if n_bytes == 0:
+        return b""
+    buf = bytearray()
+    while len(buf) < n_bytes:
+        chunk = sock.recv(n_bytes - len(buf))
+        if not chunk:
+            raise ConnectionError("Connection closed before full-data received")
+        buf.extend(chunk)
+    return bytes(buf)
+\end{lstlisting}
+\caption{\code{TCPServer.recv\_exact()} (\code{network/tcp\_receiver.py}) giải quyết hiện tượng \code{partial read}.}
+\label{lst:recv_exact}
+\end{codefloat}
+
+Đối với truyền tập tin, \code{FileSenderThread} mở một kết nối TCP riêng tới \code{(peer.ip, peer.tcp\_port)} để không trộn byte với kênh chat, gửi \code{FILE\_START}, đọc từng khối \code{64 KB} gửi \code{FILE\_CHUNK} và kết thúc bằng \code{FILE\_END}. Phía \code{TCPServer.handle\_client()} dùng biến \code{is\_chat\_session} để kết nối truyền tệp không kích hoạt nhầm \code{on\_peer\_disconnected}, giúp thông báo chính xác khi đối tác đóng phiên chat hoặc gặp sự cố ngắt kết nối; đồng thời chuẩn hóa dấu \code{\textbackslash{}} sang \code{/} trước \code{os.path.basename()} nhằm chống \code{path traversal}, mở tệp nguyên tử bằng mode \code{"xb"} qua \code{\_open\_unique\_file()} (\code{stem (1).ext}), hủy ngay nếu vượt \code{expected\_size}, và tự động xóa tệp dở trong khối \code{finally} khi đứt kết nối giữa chừng (Hình~\ref{fig:sequence}).
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{fig4_sequence.png}{0.86}{Biểu đồ Tuần tự Giao tiếp P2P}{Cần tệp \tcode{fig4\_sequence.png} trong thư mục \tcode{assets/}.}
+  \caption{Biểu đồ tuần tự minh họa UDP discovery, chat TCP, truyền tập tin song song và đóng phiên.}
+  \label{fig:sequence}
+\end{figure}
+
+% ==============================================================================
+% SECTION 5
+% ==============================================================================
+\section{Kiểm thử và Gỡ lỗi Hệ thống}
+\label{sec:testing_debug}
+
+Trong giai đoạn hoàn thiện sau khi tích hợp \code{app.py}, ban đầu nhóm tiến hành rà soát sơ bộ mã nguồn nhưng phát hiện tới \textbf{22 lỗi thực tế} (\code{PLAN/BUGS.md}~\cite{doc_bugs}: 4 \textit{High}, 9 \textit{Medium}, 9 \textit{Low}). Nhận thấy mức độ phức tạp cao của hệ thống đa luồng và giao thức tự thiết kế, nhóm quyết định xây dựng bộ đặc tả toàn diện gồm \textbf{125 test cases} (\code{docs/Tester/Test\_Cases.md}~\cite{doc_testcases}: \code{55} kịch bản bám sát yêu cầu đồ án và \code{70} kịch bản lỗi biên/fuzzing) kết hợp bộ kiểm thử tự động \code{tests/auto/} cùng công cụ manual test nhằm truy vết triệt để các lỗi tiềm ẩn. Quá trình chạy kiểm thử bổ sung đã phát hiện thêm \textbf{4 lỗi biên mới} (trong đó có \code{TC-EDG-004..006}, \code{TC-EDG-024} và lỗi ghost broadcast \code{TC-BRF-049} lúc kiểm thử thủ công), nâng tổng số lỗi được khoanh vùng và xử lý dứt điểm lên \textbf{26 lỗi}.
+
+\subsection{Các Nhóm Lỗi Trọng yếu và Giải pháp Gỡ lỗi}
+\label{sec:bugs_fixes}
+
+Các vấn đề cốt lõi được giải quyết theo logic \textbf{Triệu chứng $\rightarrow$ Nguyên nhân gốc $\rightarrow$ Giải pháp $\rightarrow$ Kiểm chứng}:
+
+\textbf{Xung đột kênh truyền tệp, ngắt kết nối ảo và quản lý thẻ tệp.} Dùng chung socket chat cho \code{FileSenderThread} dễ làm trộn lẫn byte hoặc nghẽn chat, trong khi đóng socket truyền tệp từng kích hoạt nhầm \code{on\_peer\_disconnected} (\code{TC-BRF-035}), người nhận không thấy thẻ tệp trong khung chat (\code{BUG-01}), chuyển chat giữa chừng làm thẻ tệp kẹt \code{"Đang gửi..."} (\code{BUG-02}), và gửi/nhận hai tệp trùng tên làm cập nhật nhầm tiến độ (\code{BUG-07}). Nhóm khắc phục bằng cách tách socket TCP riêng trong \code{FileSenderThread}, thêm cờ \code{is\_chat\_session} trong \code{TCPServer}, truyền \code{sender\_name} kèm UUID \code{transfer\_id} qua \code{on\_file\_event}, chèn thẻ tệp vào \code{chat\_history} của người nhận và tra cứu theo \code{\_file\_entries\_by\_id}; kết quả truyền song song tệp \code{50 MB} cùng \code{30/30} tin nhắn đạt \code{SHA-256} 100\%.
+
+\textbf{Xung đột cổng TCP trên Windows và hiện tượng ``peer ma''.} Khi mở hai tiến trình trùng cổng \code{5000} trên Windows (\code{BUG-04}, \code{TC-BRF-049}), cờ \code{SO\_REUSEADDR} từng cho phép hai tiến trình cùng bind một cổng TCP; đồng thời \code{app.py} khởi chạy \code{UDPBroadcaster} trước \code{wait\_ready()} và mở hộp thoại chặn \code{QMessageBox.critical} trước khi \code{shutdown()}, khiến các peer khác thấy ``peer ma'' online dù app đã lỗi cổng. Nhóm đổi sang cờ \code{SO\_EXCLUSIVEADDRUSE} trên Windows, bổ sung thông báo timeout trong \code{wait\_ready()}, chỉ gọi \code{udp\_broadcaster.start()} sau khi cả TCP lẫn UDP bind thành công, và gọi \code{shutdown()} trước khi hiện cảnh báo; hai test \code{test\_tc\_brf\_049\_*} và \code{test\_tc\_edg\_003\_*} xác nhận \textbf{0 gói \code{HELLO}} bị phát ra khi đụng cổng.
+
+\textbf{Định tuyến card mạng ảo, tranh chấp socket và va chạm định danh.} Trên máy Windows có VMware/Docker/VPN (\code{BUG-12}), gửi \code{255.255.255.255} dễ đi nhầm card ảo; đồng thời thiếu khóa cho \code{UDPBroadcaster.\_sock} gây lỗi \code{[WinError 10038]} lúc tắt (\code{TC-EDG-031}), còn lệch chuẩn hóa \code{--name} (\code{\textbar{}} hoặc khoảng trắng, \code{BUG-05}) làm app tự thấy chính mình và \code{ReaperThread} dùng \code{time.sleep()} tắt chậm (\code{BUG-16}). Nhóm bổ sung \code{\_detect\_subnet\_broadcast()} phát kèm broadcast \code{/24}, thêm \code{\_sock\_lock} (và đổi \code{self.name} thành \code{display\_name}, \code{BUG-14}), đồng bộ \code{sanitize\_name()} + \code{\_endpoint\_to\_key}, và dùng \code{Event.wait()} bọc \code{try/except} trong \code{ReaperThread}; bộ \code{tests/auto/test\_udp\_cli.py} đạt \code{12/12} Pass sạch lỗi.
+
+\textbf{Phòng vệ bảo mật giao thức và chống treo giao diện.} Kiểm thử mờ phát hiện nguy cơ cấp phát \code{2 GB} RAM qua \code{MSG}/\code{FILE\_CHUNK} giả mạo (\code{BUG-08}), \code{path traversal} dạng \code{..\textbackslash{}..\textbackslash{}evil.exe}, \code{FILE\_END} sai tên, nhận vượt \code{expected\_size} (\code{TC-EDG-024}), \code{XSS} qua tên peer trong nhãn \code{AutoText} (\code{BUG-10}), hỏng URL chứa \code{\&} (\code{BUG-09}) và treo UI khi dán hàng trăm KB văn bản (\code{BUG-13}). Nhóm áp dụng ngưỡng \code{MAX\_MSG\_BYTES = 64 KB}, \code{MAX\_CHUNK\_BYTES = 1 MB}, chuẩn hóa \code{replace("\textbackslash{}\textbackslash{}", "/")} trước \code{os.path.basename()}, kiểm tra tên ở \code{FILE\_END} và cắt sớm khi dư byte; ở UI ép \code{Qt.TextFormat.PlainText} (hoặc \code{html.escape()}), tách URL bằng \code{\_URL\_RE.split()} trước khi escape và chặn văn bản \code{\textgreater{} 10,000} ký tự ngay tại \code{insertFromMimeData()} lẫn chiều nhận.
+
+\textbf{Treo Main Thread khi gửi tin, badge unread ảo và hiệu năng UI.} Trước đây \code{on\_click\_send\_message()} xóa ô nhập trước khi gửi TCP đồng bộ trên Main Thread (\code{BUG-03}), gây mất nội dung khi lỗi và đơ UI nếu gặp \code{half-open TCP}; tách kênh \code{sig\_unread\_updated} gây \code{race condition} hiện badge đỏ trên chat đang mở (\code{BUG-06}); dựng lại \code{StyleSheet} ở mỗi khối \code{64 KB} (\code{BUG-11}) và resize không debounce (\code{BUG-21}) làm giật UI. Nhóm đặt \code{TCP\_SEND\_TIMEOUT = 5.0s}, đưa thao tác gửi sang \code{\_send\_worker} và chỉ xóa ô nhập khi gửi thành công, hợp nhất luồng tin đến qua \code{sig\_chat\_message\_received}, tách \code{\_sync\_colors()} khỏi \code{update\_progress()} và thêm \code{QTimer} debounce \code{90 ms} cho sự kiện resize.
+
+\subsection{Kết quả Kiểm thử Tự động và Thủ công}
+\label{sec:test_results}
+
+Bộ kiểm thử tự động trong \code{tests/auto/} (sử dụng \code{unittest}, \code{tests/helpers.py} và \code{QT\_QPA\_PLATFORM=offscreen}, lưu vết tiến trình tại \code{tests/test\_reports/Auto\_Test\_Report.md}~\cite{doc_autotest}) được mở rộng qua 4 vòng lặp: từ \code{37/48} Pass ban đầu lên \code{48/48}, \code{52/52} và hiện tại đạt \textbf{64/64 Pass} (\code{100.0\%}, \code{0} Fail/Error trong \code{27.503s} trên Python \code{3.12.13}) với lệnh tái lập trong \code{README.md}~\cite{doc_repo}: \code{.\textbackslash{}.venv\textbackslash{}Scripts\textbackslash{}python.exe -m unittest discover -s tests/auto -v} (Bảng~\ref{tab:auto_tests}).
+
+\begin{table}[H]
+  \centering
+  \caption{Tổng hợp kết quả bộ kiểm thử tự động trong \code{tests/auto/}.}
+  \label{tab:auto_tests}
+  {\footnotesize\setlength{\tabcolsep}{4.5pt}\renewcommand{\arraystretch}{1.24}
+  \begin{tabularx}{\textwidth}{P{3.4cm} Y c c c c}
+    \toprule
+    \rowcolor{TableHeader}
+    \textbf{Tệp kiểm thử} & \textbf{Phạm vi kiểm tra} & \textbf{Tổng} & \textbf{Pass} & \textbf{Fail} & \textbf{Tỷ lệ} \\
+    \midrule
+    \tblcode{test\_protocol.py} & Đóng/mở gói UDP \& TCP, \tblcode{coalescing}, \tblcode{fragmentation}, fuzzing \& chống DoS & 13 & 13 & 0 & 100.0\% \\
+    \midrule
+    \tblcode{test\_udp\_cli.py} & Chu kỳ UDP \tblcode{3.0s}, self-filter, \tblcode{ReaperThread} \tblcode{10.0s}, \tblcode{away}, CLI \& race condition & 12 & 12 & 0 & 100.0\% \\
+    \midrule
+    \tblcode{test\_tcp\_chat.py} & Thứ tự 50 tin, chat \tblcode{full-duplex}, mesh 3 peer, đổi cổng \& stress \tblcode{500} tin & 7 & 7 & 0 & 100.0\% \\
+    \midrule
+    \tblcode{test\_file\_transfer.py} & Truyền \tblcode{.txt/.png/.zip} \& \tblcode{50 MB} song song chat, \tblcode{SHA-256}, traversal, xóa tệp dở & 16 & 16 & 0 & 100.0\% \\
+    \midrule
+    \tblcode{test\_app\_gui.py} & Chống ghost broadcast, giữ nguyên gõ phím, \tblcode{Slash Commands}, XSS/HTML \& video \tblcode{.mp4} & 10 & 10 & 0 & 100.0\% \\
+    \midrule
+    \tblcode{test\_startup\_dialog.py} & \tblcode{StartupDialog}, quét cổng \tblcode{5000--5020}, retry \& chế độ phiên sạch & 6 & 6 & 0 & 100.0\% \\
+    \midrule
+    \rowcolor{SoftTint}
+    \textbf{Tổng cộng} & \textbf{Toàn bộ bộ kiểm thử tự động (\tblcode{tests/auto/})} & \textbf{64} & \textbf{64} & \textbf{0} & \textbf{100.0\%} \\
+    \bottomrule
+  \end{tabularx}}
+\end{table}
+
+Về kiểm thử thủ công, theo \code{tests/test\_reports/test\_report\_28\_11\_Hưng.md}~\cite{doc_manual}, đối chiếu bộ đặc tả gốc \code{docs/Tester/Test\_Cases.md}~\cite{doc_testcases} ghi nhận \code{49/55} test cases Brief đạt trên môi trường đa tiến trình cục bộ. Ở giai đoạn nghiệm thu cuối, nhóm đã hoàn tất kiểm thử trên \code{2} máy tính thật qua mạng Wi-Fi (\code{192.168.1.5} và \code{192.168.1.17}) cho phép phát hiện thiết bị lẫn nhau (\code{TC-BRF-010}) cùng bộ bắt gói Wireshark lưu tại \code{docs/wireshark/lan\_chat\_capture.pcapng}~\cite{doc_wireshark}. Ngoài ra, công cụ \code{tests/manual/manual\_typing\_test.py} giả lập hai peer \code{Bob} và \code{Charlie} có \code{TCPServer} thật (cổng \code{5092}, \code{5093}) bơm tin nhắn liên tục đã xác nhận trực tiếp trên GUI thật rằng việc nhận tin từ đối tác hiện tại hoặc peer khác không hề làm gián đoạn hay mất chữ người dùng đang nhập (\code{TC-BRF-022}, \code{TC-BRF-023}).
+
+% ==============================================================================
+% SECTION 6
+% ==============================================================================
+\section{Phân tích Gói tin với Wireshark}
+\label{sec:wireshark}
+
+\subsection{Cấu hình Bắt gói và Lưu lượng UDP Broadcast}
+
+Wireshark được bắt trực tiếp trên giao diện \textbf{Wi-Fi} giữa hai máy trong mạng LAN (\code{192.168.1.5} và \code{192.168.1.17}), lưu thành tệp \code{docs/wireshark/lan\_chat\_capture.pcapng}~\cite{doc_wireshark}. Với bộ lọc \code{udp.port == 9999} (Hình~\ref{fig:wireshark_udp}), mỗi nút mạng phát cặp hai gói tin \code{HELLO} mỗi \code{\textasciitilde{}3.0s} (\code{41.055s} $\rightarrow$ \code{44.073s} $\rightarrow$ \code{47.075s} \ldots{} \code{62.108s}) tới \code{255.255.255.255} và \code{192.168.1.255} đúng theo cơ chế chống nhầm card ảo ở Mục~\ref{sec:bugs_fixes}. Chi tiết Frame 470 (\code{64 bytes} trên đường truyền) cho thấy địa chỉ MAC đích \code{ff:ff:ff:ff:ff:ff}, IPv4 \code{192.168.1.5} $\rightarrow$ \code{255.255.255.255}, UDP \code{54945} $\rightarrow$ \code{9999} và \code{22 bytes} payload UTF-8 \code{HELLO\textbar{}Hung\textbar{}5000\textbar{}online}.
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{udp_broadcast.png}{0.85}{Ảnh chụp Wireshark --- UDP Broadcast}{Đặt tệp \tcode{udp\_broadcast.png} từ \tcode{docs/wireshark/} vào thư mục dự án Overleaf để hiển thị.}
+  \caption{Ảnh chụp Wireshark lưu lượng UDP Broadcast \code{HELLO} trên mạng Wi-Fi thật với bộ lọc \code{udp.port == 9999}.}
+  \label{fig:wireshark_udp}
+\end{figure}
+
+\subsection{Bắt tay Ba bước TCP và Luồng Khung dữ liệu}
+
+Với bộ lọc \code{tcp.port == 5000}, Wireshark ghi nhận đầy đủ quá trình \code{TCP three-way handshake} giữa máy gửi \code{192.168.1.5:53854} và máy nhận \code{192.168.1.17:5000} (Hình~\ref{fig:wireshark_tcp}): Frame 2475 \code{[SYN]} (\code{Seq=0}, \code{Win=65535}, \code{MSS=1460}, \code{WS=256}, \code{SACK\_PERM}), Frame 2488 \code{[SYN, ACK]} (\code{Seq=0}, \code{Ack=1}, \code{MSS=1460}), và Frame 2489 \code{[ACK]} (\code{Seq=1}, \code{Ack=1}, \code{Win=65280}). Ngay sau khi kết nối được thiết lập, Frame 2490 \code{[PSH, ACK]} (\code{Len=27}, Hình~\ref{fig:wireshark_msg}) truyền tải khung \code{MSG\textbar{}Hung\textbar{}15\textbackslash{}nHello bạn nhi} (\code{12} bytes header + \code{15} bytes payload UTF-8 tiếng Việt có dấu) và phía nhận xác nhận bằng Frame 2493 \code{[ACK]} (\code{Seq=1}, \code{Ack=28}).
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{tcp_handshake.png}{0.82}{Ảnh chụp Wireshark --- TCP Three-way Handshake}{Đặt tệp \tcode{tcp\_handshake.png} từ \tcode{docs/wireshark/} vào thư mục dự án Overleaf để hiển thị.}
+  \caption{Ảnh chụp Wireshark quá trình \code{TCP three-way handshake} (\code{SYN}, \code{SYN-ACK}, \code{ACK}) với bộ lọc \code{tcp.port == 5000}.}
+  \label{fig:wireshark_tcp}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includeimageorplaceholder{tcp_msg.png}{0.82}{Ảnh chụp Wireshark --- Khung tin nhắn TCP}{Đặt tệp \tcode{tcp\_msg.png} từ \tcode{docs/wireshark/} vào thư mục dự án Overleaf để hiển thị.}
+  \caption{Ảnh chụp Wireshark khung tin nhắn \code{MSG\textbar{}Hung\textbar{}15\textbackslash{}nHello bạn nhi} (\code{27 bytes} payload) và gói \code{ACK} xác nhận.}
+  \label{fig:wireshark_msg}
+\end{figure}
+
+% ==============================================================================
+% SECTION 7
+% ==============================================================================
+\section{Kết luận và Hướng Phát triển}
+\label{sec:conclusion}
+
+\subsection{Tổng kết Kết quả Đạt được}
+
+Đồ án đã hoàn thiện đầy đủ mục tiêu kỹ thuật khi xây dựng thành công ứng dụng P2P LAN Chat \& File Sharing bằng Python Native Socket API và PyQt6. Hệ thống kết hợp hiệu quả ưu thế gọn nhẹ của UDP broadcast cho khám phá thiết bị (\code{3.0s} heartbeat / \code{10.0s} timeout) với độ tin cậy của TCP và \code{message framing} cho nhắn tin đa peer và truyền tệp song song, đồng thời giải quyết triệt để các bài toán xung đột cổng, card mạng ảo, \code{path traversal}, \code{XSS}, \code{race condition} và bảo toàn gõ phím với \code{64/64} test cases tự động đạt chuẩn.
+
+\subsection{Hạn chế Hiện tại và Hướng Mở rộng}
+
+Hệ thống vẫn còn một số giới hạn có thể mở rộng trong tương lai: (1) khi hai peer đặt trùng \code{--name}, dù \code{UDPListener} tách khóa \code{"Name (ip:port)"}, header TCP vẫn chỉ mang \code{sender\_name} gốc nên có thể ghép nhầm khung chat --- có thể khắc phục bằng định danh UUID \code{peer\_id}; (2) dữ liệu hiện truyền bản rõ trong mạng LAN tin cậy và chưa có xác nhận đã nhận ($\checkmark$/$\checkmark\checkmark$) hay kiểm \code{SHA-256} trực tiếp trong \code{FILE\_END}, có thể nâng cấp bằng lớp mã hóa TLS (\code{ssl.SSLContext}) và trường checksum; (3) giao diện hiện hỗ trợ chat một--một và gửi từng tệp đơn lẻ, sẵn sàng mở rộng sang chat nhóm và tự nén thư mục khi kéo-thả.
+
+% ==============================================================================
+% NGUON THAM CHIEU TAI LIEU DU AN
+% ==============================================================================
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{Nguồn Tham chiếu Tài liệu Dự án}
+
+\bibitem{doc_repo}
+\code{README.md} --- Kho mã nguồn dự án (\url{https://github.com/trlhung/LAN-Chat-and-File-Sharing.git}) và hướng dẫn cài đặt, khởi chạy CLI/GUI, kiểm thử tự động và đóng gói Windows.
+
+\bibitem{doc_bugs}
+\code{PLAN/BUGS.md} --- Sổ theo dõi 22 lỗi thực tế (\textit{4 High, 9 Medium, 9 Low}), phân tích nguyên nhân gốc và giải pháp xử lý.
+
+\bibitem{doc_testcases}
+\code{docs/Tester/Test\_Cases.md} --- Bộ đặc tả 125 kịch bản kiểm thử (\code{55} test cases Brief và \code{70} kịch bản Edge/Fuzzing).
+
+\bibitem{doc_autotest}
+\code{tests/test\_reports/Auto\_Test\_Report.md} --- Báo cáo chi tiết tiến trình kiểm thử tự động trên \code{tests/auto/}.
+
+\bibitem{doc_manual}
+\code{tests/test\_reports/test\_report\_28\_11\_Hưng.md} --- Báo cáo kiểm thử thủ công tổng hợp đối chiếu bộ yêu cầu Brief và công cụ \code{tests/manual/manual\_typing\_test.py}.
+
+\bibitem{doc_wireshark}
+\code{docs/wireshark/lan\_chat\_capture.pcapng} --- Tệp bắt gói tin Wireshark trên mạng Wi-Fi giữa hai máy thật (\code{192.168.1.5} -- \code{192.168.1.17}) cùng các ảnh chụp phân tích (\code{docs/wireshark/udp\_broadcast.png}, \code{tcp\_handshake.png}, \code{tcp\_msg.png}).
+
+\end{thebibliography}
+
+\end{document}

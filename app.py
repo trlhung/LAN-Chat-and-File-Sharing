@@ -1,21 +1,25 @@
-import threading
-import socket
 import argparse
+import ctypes
+import os
+import socket
 import sys
-from PyQt6.QtWidgets import QApplication, QMessageBox
+import threading
 from typing import Dict, List, Optional
 
-import config
-from gui.main_window import MainWindow
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
+import config
 from core.models import PeerInfo
 from core.unread_store import UnreadStore
-from network.protocol import sanitize_name
-from network.udp_sender import UDPBroadcaster
-from network.udp_receiver import UDPListener
-from network.tcp_sender import TCPSender
-from network.tcp_receiver import TCPServer
+from gui.main_window import MainWindow
+from gui.startup_dialog import StartupDialog
 from network.file_sender import FileSenderThread
+from network.protocol import DELIMITER, sanitize_name
+from network.tcp_receiver import TCPServer
+from network.tcp_sender import TCPSender
+from network.udp_receiver import UDPListener
+from network.udp_sender import UDPBroadcaster
 
 
 def get_local_ip() -> str:
@@ -44,29 +48,69 @@ def get_local_ip() -> str:
     return "127.0.0.1"
 
 
-def parse_arguments():
-    parser = argparse.ArgumentParser(description="P2P LAN Chat and File Sharing")
-    parser.add_argument("--name", type=str, default="User",
-                        help="Tên hiển thị (username)")
-    parser.add_argument("--port", type=int, default=config.DEFAULT_TCP_PORT,
-                        help=f"Cổng TCP lắng nghe (mặc định {config.DEFAULT_TCP_PORT})")
-    parser.add_argument("--broadcast", type=str, default=config.BROADCAST_IP,
-                        help=f"Địa chỉ UDP broadcast (mặc định {config.BROADCAST_IP})")
-    args = parser.parse_args()
+def _set_windows_app_id() -> None:
+    """Đặt AppUserModelID trên Windows để hiển thị đúng icon riêng trên Taskbar."""
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LANChat.P2P.Client")
+        except Exception:
+            pass
 
-    if not (1 <= args.port <= 65535):
+
+def parse_arguments(argv: Optional[List[str]] = None):
+    parser = argparse.ArgumentParser(description="P2P LAN Chat and File Sharing")
+    parser.add_argument(
+        "--name",
+        type=str,
+        default=None,
+        help="Tên hiển thị (username). Nếu bỏ trống sẽ mở hộp thoại khởi chạy.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help=f"Cổng TCP lắng nghe (mặc định tự chọn từ {config.DEFAULT_TCP_PORT}).",
+    )
+    parser.add_argument(
+        "--broadcast",
+        type=str,
+        default=config.BROADCAST_IP,
+        help=f"Địa chỉ UDP broadcast (mặc định {config.BROADCAST_IP})",
+    )
+    parser.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Chạy phiên sạch: không tải lịch sử cũ và không lưu tin nhắn mới xuống ổ cứng.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.port is not None and not (1 <= args.port <= 65535):
         parser.error("--port must be between 1 and 65535")
-    if not (args.name or "").strip():
-        parser.error("--name cannot be empty or whitespace")
-    args.name = sanitize_name(args.name)
+
+    if args.name is not None:
+        cleaned = args.name.replace(DELIMITER, "_").replace("\r", "").replace("\n", "").strip()
+        if not cleaned:
+            parser.error("--name cannot be empty or whitespace")
+        args.name = sanitize_name(args.name)
+
     return args
 
 
-def main():
-    args = parse_arguments()
-    local_ip = get_local_ip()
-    app = QApplication(sys.argv)
-    window = MainWindow(username=args.name, my_ip=local_ip, my_tcp_port=args.port)
+def _build_session(
+    app: QApplication,
+    username: str,
+    tcp_port: int,
+    local_ip: str,
+    broadcast_ip: str,
+    persist_history: bool,
+):
+    """Khởi tạo MainWindow và các dịch vụ mạng cho một phiên làm việc."""
+    window = MainWindow(
+        username=username,
+        my_ip=local_ip,
+        my_tcp_port=tcp_port,
+        persist_history=persist_history,
+    )
 
     unread_store = UnreadStore()
     tcp_sender = TCPSender()
@@ -132,27 +176,27 @@ def main():
 
     tcp_server = TCPServer(
         bind_ip="0.0.0.0",
-        tcp_port=args.port,
+        tcp_port=tcp_port,
         on_message_received=on_message_received,
         on_peer_disconnected=on_peer_disconnected,
         on_file_event=on_file_event,
     )
 
     udp_listener = UDPListener(
-        my_name=args.name,
+        my_name=username,
         udp_port=config.DEFAULT_UDP_PORT,
         on_peer_updated=on_peer_updated,
         on_peer_offline=on_peer_offline,
-        my_tcp_port=args.port,
+        my_tcp_port=tcp_port,
         my_ips={local_ip, "127.0.0.1"},
     )
 
     udp_broadcaster = UDPBroadcaster(
-        name=args.name,
-        tcp_port=args.port,
+        name=username,
+        tcp_port=tcp_port,
         status="online",
         udp_port=config.DEFAULT_UDP_PORT,
-        broadcast_ip=args.broadcast,
+        broadcast_ip=broadcast_ip,
     )
 
     def _get_peer(peer_name: str) -> Optional[PeerInfo]:
@@ -169,7 +213,7 @@ def main():
         if sock is None:
             return False
 
-        if tcp_sender.send_chat_message(sock, args.name, text):
+        if tcp_sender.send_chat_message(sock, username, text):
             return True
 
         # Neu socket trong cache da chet: dong va thu ket noi lai 1 lan
@@ -177,7 +221,7 @@ def main():
         sock = tcp_sender.connect_to_peer(peer.ip, peer.tcp_port)
         if sock is None:
             return False
-        return tcp_sender.send_chat_message(sock, args.name, text)
+        return tcp_sender.send_chat_message(sock, username, text)
 
     def handle_send_file(target_name: str, file_path: str, transfer_id: Optional[str] = None) -> None:
         peer = _get_peer(target_name)
@@ -195,7 +239,7 @@ def main():
         worker = FileSenderThread(
             peer_ip=peer.ip,
             peer_port=peer.tcp_port,
-            sender_name=args.name,
+            sender_name=username,
             file_path=file_path,
             transfer_id=transfer_id,
             event_callback=_on_sender_event,
@@ -218,9 +262,6 @@ def main():
     window.status_change_callback = handle_status_change
     window.select_peer_callback = handle_select_peer
 
-    tcp_server.start()
-    udp_listener.start()
-
     shutting_down = False
 
     def shutdown() -> None:
@@ -229,32 +270,98 @@ def main():
             return
         shutting_down = True
 
-        tcp_sender.close_all(args.name)
-
+        tcp_sender.close_all(username)
         udp_broadcaster.stop()
         udp_listener.stop()
         tcp_server.stop()
 
-    app.aboutToQuit.connect(shutdown)
+    return window, tcp_server, udp_listener, udp_broadcaster, shutdown
 
-    tcp_err = tcp_server.wait_ready(2.0)
-    udp_err = udp_listener.wait_ready(2.0)
-    if tcp_err or udp_err:
-        details = "\n".join(err for err in (tcp_err, udp_err) if err)
-        shutdown()
-        QMessageBox.critical(
-            None,
-            "Lỗi khởi tạo cổng mạng",
-            f"Không thể khởi động dịch vụ mạng:\n{details}\n\n"
-            "Vui lòng đóng ứng dụng đang chiếm cổng hoặc truyền --port khác.",
+
+def main() -> None:
+    args = parse_arguments()
+    _set_windows_app_id()
+    local_ip = get_local_ip()
+
+    app = QApplication(sys.argv)
+    if os.path.isfile(config.APP_ICON_PATH):
+        app.setWindowIcon(QIcon(config.APP_ICON_PATH))
+
+    interactive_mode = args.name is None or args.port is None
+    pending_name: Optional[str] = args.name
+    pending_port: Optional[int] = args.port
+    pending_persist_history: bool = not args.no_history
+    last_bind_error: Optional[str] = None
+
+    while True:
+        if interactive_mode:
+            dialog = StartupDialog(
+                local_ip=local_ip,
+                initial_username=pending_name,
+                initial_port=pending_port,
+                initial_persist_history=pending_persist_history,
+                error_message=last_bind_error,
+            )
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.result_config is None:
+                sys.exit(0)
+
+            chosen = dialog.result_config
+            username = chosen.username
+            tcp_port = chosen.tcp_port
+            persist_history = chosen.persist_history
+        else:
+            username = args.name
+            tcp_port = args.port
+            persist_history = not args.no_history
+
+        window, tcp_server, udp_listener, udp_broadcaster, shutdown = _build_session(
+            app=app,
+            username=username,
+            tcp_port=tcp_port,
+            local_ip=local_ip,
+            broadcast_ip=args.broadcast,
+            persist_history=persist_history,
         )
-        window.deleteLater()
-        app.quit()
-        sys.exit(1)
+        app.aboutToQuit.connect(shutdown)
 
-    udp_broadcaster.start()
-    window.show()
-    sys.exit(app.exec())
+        tcp_server.start()
+        udp_listener.start()
+
+        tcp_err = tcp_server.wait_ready(2.0)
+        udp_err = udp_listener.wait_ready(2.0)
+        if tcp_err or udp_err:
+            details = "\n".join(err for err in (tcp_err, udp_err) if err)
+            try:
+                app.aboutToQuit.disconnect(shutdown)
+            except TypeError:
+                pass
+            shutdown()
+            window.deleteLater()
+
+            if interactive_mode:
+                app.processEvents()
+                pending_name = username
+                pending_port = None
+                pending_persist_history = persist_history
+                last_bind_error = (
+                    f"Không thể khởi tạo cổng mạng vừa chọn:\n{details}\n"
+                    "Hệ thống đã tự gợi ý cổng trống mới, vui lòng kiểm tra và thử lại."
+                )
+                continue
+
+            QMessageBox.critical(
+                None,
+                "Lỗi khởi tạo cổng mạng",
+                f"Không thể khởi động dịch vụ mạng:\n{details}\n\n"
+                "Vui lòng đóng ứng dụng đang chiếm cổng hoặc truyền --port khác.",
+            )
+            app.quit()
+            sys.exit(1)
+
+        udp_broadcaster.start()
+        window.show()
+        sys.exit(app.exec())
+
 
 if __name__ == "__main__":
     main()

@@ -34,8 +34,13 @@ from PyQt6.QtWidgets import (
 from gui.icons import get_icon, get_pixmap
 from gui.theme import LIGHT_PALETTE, ThemePalette, format_bytes
 from gui.widgets.avatar import AvatarWidget
+from gui.widgets.video_player import (
+    InlineVideoPlayerWidget,
+    is_multimedia_available,
+    is_playable_video,
+)
 
-_URL_RE = re.compile(r"(https?://[^\s<]+)")
+_URL_RE = re.compile(r"""(https?://[^\s<>"']+)""")
 
 
 def _format_message_html(raw_text: str, link_color: str) -> str:
@@ -238,6 +243,7 @@ class ChatMessageWidget(QWidget):
         self.lbl_sender: Optional[QLabel] = None
         if not self._is_me:
             self.lbl_sender = QLabel(self._sender)
+            self.lbl_sender.setTextFormat(Qt.TextFormat.PlainText)
             s_font = QFont(self.font())
             s_font.setWeight(QFont.Weight.DemiBold)
             s_font.setPixelSize(11)
@@ -394,6 +400,7 @@ class FileBubbleWidget(QWidget):
         self._detail = detail
         self._palette = palette
         self._max_bubble_width = min(360, max(260, max_bubble_width))
+        self._video_player: Optional[InlineVideoPlayerWidget] = None
 
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self._build_ui()
@@ -428,6 +435,7 @@ class FileBubbleWidget(QWidget):
         card_layout = QVBoxLayout(self.surface)
         card_layout.setContentsMargins(12, 10, 12, 9)
         card_layout.setSpacing(8)
+        self._card_layout = card_layout
 
         # Hàng trên: icon file + tên + thông tin dung lượng/trạng thái
         top_row = QHBoxLayout()
@@ -443,13 +451,15 @@ class FileBubbleWidget(QWidget):
         info_col.setSpacing(2)
 
         self.lbl_filename = QLabel()
+        self.lbl_filename.setTextFormat(Qt.TextFormat.PlainText)
         fn_font = QFont(self.font())
         fn_font.setWeight(QFont.Weight.DemiBold)
         fn_font.setPixelSize(13)
         self.lbl_filename.setFont(fn_font)
-        self.lbl_filename.setToolTip(self._filename)
+        self.lbl_filename.setToolTip(f"<span>{html.escape(self._filename)}</span>")
 
         self.lbl_status = QLabel()
+        self.lbl_status.setTextFormat(Qt.TextFormat.PlainText)
         st_font = QFont(self.font())
         st_font.setPixelSize(12)
         self.lbl_status.setFont(st_font)
@@ -460,9 +470,14 @@ class FileBubbleWidget(QWidget):
         top_row.addLayout(info_col, 1)
         card_layout.addLayout(top_row)
 
-        # Hàng dưới: nút Mở file / Thư mục + giờ gửi
+        # Hàng dưới: nút Phát video / Mở file / Thư mục + giờ gửi
         bottom_row = QHBoxLayout()
         bottom_row.setSpacing(6)
+
+        self.btn_play_video = QPushButton("Phát")
+        self.btn_play_video.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_play_video.setVisible(False)
+        self.btn_play_video.clicked.connect(self._on_toggle_video_player)
 
         self.btn_open_file = QPushButton("Mở file")
         self.btn_open_file.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -478,6 +493,7 @@ class FileBubbleWidget(QWidget):
         t_font.setPixelSize(11)
         self.lbl_time.setFont(t_font)
 
+        bottom_row.addWidget(self.btn_play_video)
         bottom_row.addWidget(self.btn_open_file)
         bottom_row.addWidget(self.btn_open_folder)
         bottom_row.addStretch(1)
@@ -526,8 +542,50 @@ class FileBubbleWidget(QWidget):
         self.lbl_status.setText(text)
 
         has_path = bool(self._local_path and os.path.exists(self._local_path))
-        self.btn_open_file.setVisible(has_path and os.path.isfile(self._local_path))
+        has_file = has_path and os.path.isfile(self._local_path)
+        self.btn_open_file.setVisible(has_file)
         self.btn_open_folder.setVisible(has_path)
+
+        can_play = (
+            self._status == "success"
+            and has_file
+            and is_playable_video(self._local_path)
+            and is_multimedia_available()
+        )
+        self.btn_play_video.setVisible(can_play)
+        if not can_play and self._video_player is not None:
+            self.cleanup_media()
+
+    def _on_toggle_video_player(self) -> None:
+        if self._video_player is not None:
+            self.cleanup_media()
+            return
+        if not (self._local_path and os.path.isfile(self._local_path)):
+            self._sync_status_text()
+            return
+        player = InlineVideoPlayerWidget(palette=self._palette, parent=self.surface)
+        player.closed.connect(self.cleanup_media)
+        self._card_layout.insertWidget(1, player)
+        self._video_player = player
+        self.btn_play_video.setText("Ẩn video")
+        self._sync_theme_colors()
+        player.load_and_play(self._local_path)
+        self.updateGeometry()
+
+    def cleanup_media(self) -> None:
+        """Dừng trình phát video nội tuyến và giải phóng khóa file trên đĩa."""
+        if self._video_player is None:
+            return
+        player = self._video_player
+        self._video_player = None
+        player.stop_and_release()
+        self._card_layout.removeWidget(player)
+        player.hide()
+        player.setParent(None)
+        player.deleteLater()
+        self.btn_play_video.setText("Phát")
+        self._sync_theme_colors()
+        self.updateGeometry()
 
     def _sync_theme_colors(self) -> None:
         p = self._palette
@@ -571,9 +629,30 @@ class FileBubbleWidget(QWidget):
         self.btn_open_folder.setStyleSheet(btn_style)
         self.btn_open_folder.setIcon(get_icon("folder", p.accent, 12))
 
+        play_btn_style = (
+            f"QPushButton {{"
+            f"  background-color: {p.accent};"
+            f"  color: #FFFFFF;"
+            f"  border: 1px solid {p.accent};"
+            f"  border-radius: 7px;"
+            f"  padding: 3px 10px;"
+            f"  font-size: 11px;"
+            f"  font-weight: 600;"
+            f"}}"
+            f"QPushButton:hover {{"
+            f"  background-color: {p.accent_bright};"
+            f"  border-color: {p.accent_bright};"
+            f"}}"
+        )
+        self.btn_play_video.setStyleSheet(play_btn_style)
+        play_icon_name = "x" if self._video_player is not None else "play"
+        self.btn_play_video.setIcon(get_icon(play_icon_name, "#FFFFFF", 12))
+
     def apply_theme(self, palette: ThemePalette) -> None:
         self._palette = palette
         self.surface.apply_theme(palette)
         if not self._is_me and hasattr(self, "avatar"):
             self.avatar.apply_theme(palette)
         self._sync_theme_colors()
+        if self._video_player is not None:
+            self._video_player.apply_theme(palette)

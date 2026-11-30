@@ -103,6 +103,28 @@ _ICON_PATHS: Dict[str, str] = {
         '<path d="M23 21v-2a4 4 0 0 0-3-3.87"/>'
         '<path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
     ),
+    "play": (
+        '<polygon points="5 3 19 12 5 21 5 3"/>'
+    ),
+    "pause": (
+        '<rect x="6" y="4" width="4" height="16"/>'
+        '<rect x="14" y="4" width="4" height="16"/>'
+    ),
+    "volume": (
+        '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>'
+        '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'
+    ),
+    "volume_x": (
+        '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>'
+        '<line x1="23" y1="9" x2="17" y2="15"/>'
+        '<line x1="17" y1="9" x2="23" y2="15"/>'
+    ),
+    "refresh": (
+        '<polyline points="23 4 23 10 17 10"/>'
+        '<polyline points="1 20 1 14 7 14"/>'
+        '<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10'
+        'M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>'
+    ),
 }
 
 _PIXMAP_CACHE: Dict[Tuple[str, str, int], QPixmap] = {}

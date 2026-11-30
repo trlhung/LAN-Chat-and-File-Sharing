@@ -2,6 +2,7 @@
 gui/widgets/peer_item.py - Card hiển thị thông tin từng Peer trong Sidebar kiểu Telegram.
 """
 
+import html
 from typing import Optional
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
@@ -81,6 +82,7 @@ class PeerItemWidget(QFrame):
         top_row.setSpacing(6)
 
         self.lbl_name = QLabel()
+        self.lbl_name.setTextFormat(Qt.TextFormat.PlainText)
         name_font = QFont(self.font())
         name_font.setWeight(QFont.Weight.DemiBold)
         name_font.setPixelSize(13)
@@ -104,6 +106,7 @@ class PeerItemWidget(QFrame):
         bottom_row.setSpacing(6)
 
         self.lbl_preview = QLabel()
+        self.lbl_preview.setTextFormat(Qt.TextFormat.PlainText)
         prev_font = QFont(self.font())
         prev_font.setPixelSize(12)
         self.lbl_preview.setFont(prev_font)
@@ -137,10 +140,12 @@ class PeerItemWidget(QFrame):
         self.avatar.set_name(peer.name)
         self.avatar.set_status(peer.status)
 
-        status_label = "Online" if peer.status == "online" else "Away"
+        status_label = "Away" if peer.status == "away" else "Online"
+        safe_name = html.escape(peer.name)
+        safe_ip = html.escape(peer.ip)
         self.setToolTip(
-            f"{peer.name} ({status_label})\n"
-            f"TCP: {peer.ip}:{peer.tcp_port}"
+            f"<span>{safe_name} ({status_label})<br/>"
+            f"TCP: {safe_ip}:{peer.tcp_port}</span>"
         )
 
         if not self._has_chat_preview:
